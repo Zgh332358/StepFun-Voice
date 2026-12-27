@@ -1,0 +1,23 @@
+{
+  "name": "@stepvoice/core",
+  "version": "0.1.0",
+  "description": "Headless full-duplex voice controller, StepFun stepaudio-3-realtime driver, spoken distiller, and localhost AEC gateway",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist", "!dist/**/*.test.*"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@stepvoice/protocol": "0.1.0",
+    "@stepvoice/ui": "0.1.0",
+    "ws": "^8.18.0"
+  }
+}

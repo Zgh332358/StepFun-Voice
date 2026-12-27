@@ -1,0 +1,18 @@
+{
+  "name": "@stepvoice/protocol",
+  "version": "0.1.0",
+  "description": "Zero-dependency protocol types, VAD presets, and narrow tool contracts for StepVoice",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  }
+}

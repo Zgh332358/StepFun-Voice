@@ -1,0 +1,17 @@
+{
+  "id": "stepvoice",
+  "name": "StepVoice · 嵌入式实时语音搭档",
+  "description": "面向 Step Code 的轻量化全双工实时语音交互插件：默认接入阶跃星辰 stepaudio-3-realtime（自动复用 Step Code 登录态），支持 OpenAI WebRTC/Live 与本地兼容网关，内置零原生编译 Chromium-AEC 悬浮胶囊、口语蒸馏播报及手机/ESP32 伴侣配对。",
+  "version": "0.1.0",
+  "skills": [
+    "skills"
+  ],
+  "mcpServers": {
+    "stepvoice": {
+      "command": "node",
+      "args": [
+        "server/stepvoice-mcp.cjs"
+      ]
+    }
+  }
+}

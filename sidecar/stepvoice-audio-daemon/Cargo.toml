@@ -1,0 +1,12 @@
+[package]
+name = "stepvoice-audio-daemon"
+version = "0.1.0"
+edition = "2021"
+description = "Optional Tier 2 headless native audio sidecar for StepVoice (24kHz PCM16 stdio JSONL daemon)"
+license = "MIT"
+
+[dependencies]
+base64 = "0.22"
+cpal = "0.15"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

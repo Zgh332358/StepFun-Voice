@@ -1,0 +1,49 @@
+{
+  "name": "stepvoice-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Lightweight embedded full-duplex real-time voice interaction plugin for Step Code",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Zgh332358/StepFun-Voice.git"
+  },
+  "homepage": "https://github.com/Zgh332358/StepFun-Voice#readme",
+  "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "pi-package",
+    "stepcode",
+    "voice",
+    "realtime"
+  ],
+  "pi": {
+    "extensions": [
+      "./packages/plugin/dist/extensions/voice.js"
+    ],
+    "skills": [
+      "./packages/plugin/skills"
+    ]
+  },
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "prepare": "npm run build",
+    "build": "npm run build -w @stepvoice/protocol && npm run build -w @stepvoice/ui && npm run build -w @stepvoice/core && npm run build -w @stepvoice/plugin",
+    "build:desktop": "npm run build && npx esbuild packages/plugin/dist/mcp-server.js --bundle --platform=node --format=cjs --target=node20 --outfile=plugins/stepvoice/server/stepvoice-mcp.cjs && node -e \"require('fs').copyFileSync('LICENSE','plugins/stepvoice/LICENSE')\"",
+    "pack:desktop": "npm run build:desktop && python scripts/pack-desktop-zip.py",
+    "test": "npm run build && node --test \"packages/core/dist/*.test.js\" \"packages/plugin/dist/*.test.js\"",
+    "typecheck": "npm run build",
+    "demo": "npm run build && node packages/plugin/dist/cli-demo.js",
+    "clean": "node -e \"const fs=require('fs');for(const p of ['protocol','core','ui','plugin'])fs.rmSync('packages/'+p+'/dist',{recursive:true,force:true})\""
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/ws": "^8.5.13",
+    "esbuild": "^0.24.2",
+    "typescript": "^5.7.2"
+  }
+}

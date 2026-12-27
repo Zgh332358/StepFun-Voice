@@ -1,0 +1,66 @@
+{
+  "name": "@stepvoice/plugin",
+  "version": "0.1.0",
+  "description": "Lightweight embedded full-duplex real-time voice interaction plugin (pi-package) for Step Code powered by StepFun stepaudio-3-realtime and Chromium WebRTC AEC",
+  "type": "module",
+  "keywords": [
+    "pi-package",
+    "stepcode",
+    "stepfun",
+    "voice",
+    "realtime",
+    "stepaudio"
+  ],
+  "license": "MIT",
+  "bin": {
+    "stepvoice-rpc": "./dist/cli-rpc.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./extension": {
+      "types": "./dist/extensions/voice.d.ts",
+      "import": "./dist/extensions/voice.js"
+    }
+  },
+  "pi": {
+    "extensions": [
+      "./dist/extensions/voice.js"
+    ],
+    "skills": [
+      "./skills"
+    ]
+  },
+  "files": [
+    "dist",
+    "!dist/**/*.test.*",
+    "skills",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "peerDependencies": {
+    "@step-harness/coding-agent": "*",
+    "@step-harness/agent-core": "*",
+    "@step-harness/providers": "*",
+    "@step-harness/pi-tui": "*",
+    "typebox": "*"
+  },
+  "peerDependenciesMeta": {
+    "@step-harness/coding-agent": { "optional": true },
+    "@step-harness/agent-core": { "optional": true },
+    "@step-harness/providers": { "optional": true },
+    "@step-harness/pi-tui": { "optional": true },
+    "typebox": { "optional": true }
+  },
+  "dependencies": {
+    "@stepvoice/core": "0.1.0",
+    "@stepvoice/protocol": "0.1.0",
+    "@stepvoice/ui": "0.1.0"
+  }
+}

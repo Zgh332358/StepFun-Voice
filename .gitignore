@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-release/
+packages/ui/src/generated-capsule.ts
+plugins/stepvoice/server/stepvoice-mcp.cjs
+*.tsbuildinfo
+.env
+.env.local
+.DS_Store
+Thumbs.db
+coverage/

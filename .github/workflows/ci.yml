@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node-version: [20, 22, 24]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Verify npm pack dry-run for all workspace packages
+        run: |
+          npm pack -w @stepvoice/protocol --dry-run
+          npm pack -w @stepvoice/ui --dry-run
+          npm pack -w @stepvoice/core --dry-run
+          npm pack -w @stepvoice/plugin --dry-run

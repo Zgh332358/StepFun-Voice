@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <meta name="theme-color" content="#0c0f14" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>StepVoice · Step Code</title>
+  <style>
+    :root {
+      --bg: #0c0f14;
+      --surface: rgba(20, 25, 34, 0.94);
+      --border: rgba(255, 255, 255, 0.09);
+      --text: #eef2f7;
+      --muted: #8b95a5;
+      --blue: #3b82f6;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --slate: #64748b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      overflow: hidden;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      padding: 10px 12px;
+      gap: 8px;
+      background: radial-gradient(circle at 12% 18%, rgba(59, 130, 246, 0.14), transparent 55%), var(--bg);
+    }
+    .capsule {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-radius: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+      min-height: 74px;
+    }
+    .orb-wrap {
+      position: relative;
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+    .orb-ring {
+      position: absolute;
+      inset: -4px;
+      border-radius: 50%;
+      border: 1.5px solid var(--orb-color, var(--blue));
+      opacity: 0.35;
+      transform: scale(var(--orb-scale, 1));
+      transition: transform 80ms linear, border-color 180ms ease;
+    }
+    .orb {
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.42), var(--orb-color, var(--blue)) 62%, rgba(0,0,0,0.45));
+      box-shadow: 0 0 18px var(--orb-glow, rgba(59,130,246,0.45));
+      transform: scale(calc(0.92 + var(--orb-energy, 0) * 0.28));
+      transition: transform 65ms linear, background 200ms ease, box-shadow 200ms ease;
+    }
+    .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+    .top-row { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); flex-wrap: nowrap; overflow: hidden; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.07);
+      font-size: 10.5px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+    .pill.tool { color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.12); }
+    .pill.aec { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.25); background: rgba(16, 185, 129, 0.08); }
+    .pill.rtc { color: #93c5fd; border-color: rgba(59, 130, 246, 0.3); background: rgba(59, 130, 246, 0.12); }
+    .caption { font-size: 13px; line-height: 1.35; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .subcaption { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    button.icon {
+      height: 30px;
+      padding: 0 9px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255,255,255,0.05);
+      color: var(--text);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
+    }
+    button.icon:hover { background: rgba(255,255,255,0.11); }
+    button.icon:active { transform: scale(0.96); }
+    button.icon.active { background: rgba(59,130,246,0.22); border-color: rgba(59,130,246,0.55); color: #93c5fd; }
+    button.icon.danger { background: rgba(244,63,94,0.16); border-color: rgba(244,63,94,0.45); color: #fda4af; }
+    .banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 12px;
+      background: rgba(245, 158, 11, 0.12);
+      border: 1px solid rgba(245, 158, 11, 0.38);
+      font-size: 12px;
+    }
+    .banner.show { display: flex; }
+    .banner-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fde68a; }
+    .banner-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .mobile-ptt {
+      display: none;
+      margin-top: auto;
+      padding: 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(59,130,246,0.45);
+      background: rgba(59,130,246,0.16);
+      color: #dbeafe;
+      font-size: 15px;
+      font-weight: 600;
+      text-align: center;
+      touch-action: none;
+    }
+    .mobile-ptt.pressed { background: rgba(244,63,94,0.28); border-color: rgba(244,63,94,0.65); color: #ffe4e6; }
+    @media (min-height: 360px) {
+      .shell { padding: 18px 16px; gap: 14px; }
+      .capsule { flex-direction: column; text-align: center; padding: 24px 16px; gap: 14px; }
+      .orb-wrap { width: 84px; height: 84px; }
+      .orb { width: 72px; height: 72px; }
+      .top-row { justify-content: center; flex-wrap: wrap; }
+      .caption { white-space: normal; font-size: 15px; max-height: 4.2em; }
+      .subcaption { white-space: normal; }
+      .mobile-ptt.show { display: block; }
+    }
+    .start-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(12, 15, 20, 0.92);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      z-index: 20;
+      padding: 12px;
+      text-align: center;
+    }
+    .start-overlay.hidden { display: none; }
+    .start-btn {
+      padding: 10px 20px;
+      border-radius: 999px;
+      border: 1px solid rgba(59,130,246,0.55);
+      background: linear-gradient(135deg, #2563eb, #0ea5e9);
+      color: #fff;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(37,99,235,0.4);
+    }
+    .hint { font-size: 11px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div id="startOverlay" class="start-overlay">
+    <button id="startBtn" class="start-btn">🎙 开启 StepVoice 实时语音（Chromium AEC）</button>
+    <div class="hint">按浏览器安全策略需点击一次授权麦克风 · 支持外放随时打断 · 空格键 PTT</div>
+  </div>
+
+  <div class="shell">
+    <div class="capsule">
+      <div id="orbWrap" class="orb-wrap" title="点击唤醒 / 打断">
+        <div class="orb-ring"></div>
+        <div class="orb"></div>
+      </div>
+      <div class="info">
+        <div class="top-row">
+          <span id="statePill" class="pill">OFF</span>
+          <span class="pill aec">AEC</span>
+          <span id="transportPill" class="pill rtc" style="display:none">WebRTC</span>
+          <span id="toolPill" class="pill tool" style="display:none"></span>
+          <span id="metaText">stepaudio-3-realtime</span>
+        </div>
+        <div id="caption" class="caption">等待连接 StepVoice 网关…</div>
+        <div id="subcaption" class="subcaption">按住 Space 说话（PTT）或切换到 VAD 免提全双工</div>
+      </div>
+      <div class="controls">
+        <button id="muteBtn" class="icon" title="静音/取消静音">麦克风</button>
+        <button id="modeBtn" class="icon active" title="切换 VAD / PTT / 静默">VAD</button>
+        <button id="offBtn" class="icon danger" title="断开语音会话">关闭</button>
+      </div>
+    </div>
+
+    <div id="approvalBanner" class="banner">
+      <div id="approvalText" class="banner-text"></div>
+      <div id="approvalActions" class="banner-actions"></div>
+    </div>
+
+    <div id="mobilePtt" class="mobile-ptt">按住说话（松开发送给 Step Code）</div>
+  </div>
+
+  <script>
+    const CAPTURE_WORKLET_CODE = __CAPTURE_WORKLET_CODE__;
+    const PLAYOUT_WORKLET_CODE = __PLAYOUT_WORKLET_CODE__;
+
+    const params = new URLSearchParams(location.search);
+    const token = params.get("token") || "";
+    const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
+    const wsUrl = `${wsProtocol}//${location.host}/ws?token=${encodeURIComponent(token)}`;
+
+    const els = {
+      startOverlay: document.getElementById("startOverlay"),
+      startBtn: document.getElementById("startBtn"),
+      orbWrap: document.getElementById("orbWrap"),
+      statePill: document.getElementById("statePill"),
+      transportPill: document.getElementById("transportPill"),
+      toolPill: document.getElementById("toolPill"),
+      metaText: document.getElementById("metaText"),
+      caption: document.getElementById("caption"),
+      subcaption: document.getElementById("subcaption"),
+      muteBtn: document.getElementById("muteBtn"),
+      modeBtn: document.getElementById("modeBtn"),
+      offBtn: document.getElementById("offBtn"),
+      approvalBanner: document.getElementById("approvalBanner"),
+      approvalText: document.getElementById("approvalText"),
+      approvalActions: document.getElementById("approvalActions"),
+      mobilePtt: document.getElementById("mobilePtt"),
+    };
+
+    const STATE_THEME = {
+      OFF: ["#64748b", "rgba(100,116,139,0.35)"],
+      CONNECTING: ["#38bdf8", "rgba(56,189,248,0.4)"],
+      STANDBY: ["#64748b", "rgba(100,116,139,0.3)"],
+      LISTENING: ["#3b82f6", "rgba(59,130,246,0.55)"],
+      THINKING: ["#8b5cf6", "rgba(139,92,246,0.5)"],
+      DELEGATING: ["#f59e0b", "rgba(245,158,11,0.55)"],
+      SPEAKING: ["#10b981", "rgba(16,185,129,0.55)"],
+      INTERRUPTED: ["#f43f5e", "rgba(244,63,94,0.55)"],
+      ERROR: ["#f43f5e", "rgba(244,63,94,0.5)"],
+    };
+
+    let ws = null;
+    let audioCtx = null;
+    let mediaStream = null;
+    let captureNode = null;
+    let playoutNode = null;
+    let rtcPeer = null;
+    let rtcDataChannel = null;
+    let rtcAudioEl = null;
+    let usingWebRTC = false;
+
+    let snapshot = null;
+    let pttActive = false;
+    let localMuted = false;
+    let lastPlayedMs = 0;
+    let lastActiveItemId = "";
+    let audioReady = false;
+
+    function send(msg) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(msg));
+      }
+    }
+
+    function arrayBufferToBase64(buf) {
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+      }
+      return btoa(bin);
+    }
+
+    function base64ToArrayBuffer(b64) {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    }
+
+    function setOrbEnergy(rms) {
+      const clamped = Math.min(1, rms * 6.5);
+      document.documentElement.style.setProperty("--orb-energy", clamped.toFixed(3));
+      document.documentElement.style.setProperty("--orb-scale", (1 + clamped * 0.25).toFixed(3));
+    }
+
+    function syncMicGate() {
+      const shouldCapture = !localMuted && (!snapshot || snapshot.activationMode === "vad" || pttActive);
+      if (captureNode) {
+        captureNode.port.postMessage({ type: "mute", muted: !shouldCapture || usingWebRTC });
+      }
+      if (mediaStream && usingWebRTC) {
+        mediaStream.getAudioTracks().forEach((t) => {
+          t.enabled = shouldCapture;
+        });
+      }
+    }
+
+    function renderSnapshot(s) {
+      snapshot = s;
+      const [color, glow] = STATE_THEME[s.state] || STATE_THEME.OFF;
+      document.documentElement.style.setProperty("--orb-color", color);
+      document.documentElement.style.setProperty("--orb-glow", glow);
+
+      els.statePill.textContent = s.state;
+      els.transportPill.style.display = s.transportMedia === "webrtc" ? "inline-flex" : "none";
+      const elapsed = `${String(Math.floor(s.sessionElapsedSec / 60)).padStart(2, "0")}:${String(s.sessionElapsedSec % 60).padStart(2, "0")}`;
+      els.metaText.textContent = `${s.model} · ${elapsed}`;
+
+      if (s.activeTool) {
+        els.toolPill.style.display = "inline-flex";
+        els.toolPill.textContent = `⚙ ${s.activeTool}`;
+      } else {
+        els.toolPill.style.display = "none";
+      }
+
+      if (s.lastError) {
+        els.caption.textContent = `⚠ ${s.lastError}`;
+      } else if (s.assistantTranscript) {
+        els.caption.textContent = s.assistantTranscript;
+      } else if (s.userTranscript) {
+        els.caption.textContent = `你: ${s.userTranscript}`;
+      } else if (s.state === "STANDBY") {
+        els.caption.textContent = "待机省流中 · 直接开口或点击语音球唤醒";
+      } else if (s.state === "LISTENING") {
+        els.caption.textContent = "正在聆听 · 直接向 Step Code 下达任务";
+      } else if (s.state === "DELEGATING") {
+        els.caption.textContent = "Step Code 后台执行中 · 随时可插话纠偏";
+      }
+
+      els.subcaption.textContent =
+        s.activationMode === "ptt"
+          ? (pttActive ? "🔴 松开结束说话" : "按住 Space / 下方按钮说话 (PTT) · 静音不停止计费")
+          : `全双工 ${s.vadPreset === "coding" ? "编程VAD" : "聊天VAD"} · ${s.outputMode === "tool-only" ? "静默模式" : s.outputMode === "brief" ? "精简播报" : "完整语音"}`;
+
+      localMuted = Boolean(s.muted);
+      els.muteBtn.textContent = localMuted ? "已静音" : "麦克风";
+      els.muteBtn.classList.toggle("danger", localMuted);
+      els.modeBtn.textContent =
+        s.outputMode === "tool-only" ? "静默" : s.activationMode === "ptt" ? "PTT" : "VAD";
+      els.mobilePtt.classList.toggle("show", s.activationMode === "ptt");
+      syncMicGate();
+      renderApproval(s.pendingApproval);
+    }
+
+    function renderApproval(approval) {
+      if (!approval) {
+        els.approvalBanner.classList.remove("show");
+        els.approvalActions.innerHTML = "";
+        return;
+      }
+      els.approvalBanner.classList.add("show");
+      els.approvalText.textContent = `审批: ${approval.title}${approval.message ? " — " + approval.message : ""}`;
+      els.approvalActions.innerHTML = "";
+      approval.options.slice(0, 4).forEach((opt, idx) => {
+        const btn = document.createElement("button");
+        btn.className = idx === 0 ? "icon active" : "icon";
+        btn.textContent = opt;
+        btn.onclick = () => send({ type: "approval.choose", token: approval.token, choiceIndex: idx });
+        els.approvalActions.appendChild(btn);
+      });
+    }
+
+    async function startWebRTC(sdpEndpoint) {
+      stopWebRTC();
+      if (!mediaStream) await initAudio();
+      usingWebRTC = true;
+      syncMicGate();
+
+      const pc = new RTCPeerConnection();
+      rtcPeer = pc;
+
+      mediaStream.getAudioTracks().forEach((track) => pc.addTrack(track, mediaStream));
+
+      rtcAudioEl = document.createElement("audio");
+      rtcAudioEl.autoplay = true;
+      pc.ontrack = (ev) => {
+        if (rtcAudioEl && ev.streams[0]) {
+          rtcAudioEl.srcObject = ev.streams[0];
+        }
+      };
+
+      const dc = pc.createDataChannel("oai-events");
+      rtcDataChannel = dc;
+      dc.onopen = () => send({ type: "webrtc.connected" });
+      dc.onclose = () => send({ type: "webrtc.disconnected", reason: "dc_closed" });
+      dc.onmessage = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data);
+          send({ type: "webrtc.dc_event", event: parsed });
+        } catch {}
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+
+      const resp = await fetch(`${sdpEndpoint}?token=${encodeURIComponent(token)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/sdp" },
+        body: offer.sdp,
+      });
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => "SDP handshake failed");
+        els.caption.textContent = `⚠ WebRTC 握手失败: ${errText}`;
+        stopWebRTC();
+        return;
+      }
+      const answerSdp = await resp.text();
+      await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
+    }
+
+    function stopWebRTC() {
+      usingWebRTC = false;
+      try { rtcDataChannel?.close(); } catch {}
+      try { rtcPeer?.close(); } catch {}
+      if (rtcAudioEl) {
+        try { rtcAudioEl.srcObject = null; } catch {}
+        rtcAudioEl = null;
+      }
+      rtcDataChannel = null;
+      rtcPeer = null;
+      syncMicGate();
+    }
+
+    async function initAudio() {
+      if (audioReady) return;
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+      await audioCtx.resume();
+
+      const captureUrl = URL.createObjectURL(new Blob([CAPTURE_WORKLET_CODE], { type: "application/javascript" }));
+      const playoutUrl = URL.createObjectURL(new Blob([PLAYOUT_WORKLET_CODE], { type: "application/javascript" }));
+      await audioCtx.audioWorklet.addModule(captureUrl);
+      await audioCtx.audioWorklet.addModule(playoutUrl);
+      URL.revokeObjectURL(captureUrl);
+      URL.revokeObjectURL(playoutUrl);
+
+      mediaStream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+          channelCount: 1,
+        },
+        video: false,
+      });
+
+      const source = audioCtx.createMediaStreamSource(mediaStream);
+      captureNode = new AudioWorkletNode(audioCtx, "stepvoice-capture-processor", {
+        processorOptions: { targetSampleRate: 24000, frameSamples: 480 },
+      });
+      const silentGain = audioCtx.createGain();
+      silentGain.gain.value = 0;
+      source.connect(captureNode);
+      captureNode.connect(silentGain);
+      silentGain.connect(audioCtx.destination);
+
+      playoutNode = new AudioWorkletNode(audioCtx, "stepvoice-playout-processor", {
+        processorOptions: { sourceSampleRate: 24000, reserveMs: 60 },
+      });
+      playoutNode.connect(audioCtx.destination);
+
+      captureNode.port.onmessage = (ev) => {
+        if (!ev.data || ev.data.type !== "pcm" || usingWebRTC) return;
+        const { buffer, rms } = ev.data;
+        if (!snapshot || snapshot.state !== "SPEAKING") setOrbEnergy(rms);
+        if (snapshot && snapshot.state === "STANDBY" && rms > 0.03) {
+          send({ type: "control.wake" });
+        }
+        send({ type: "audio.append", audioBase64: arrayBufferToBase64(buffer), rms });
+      };
+
+      playoutNode.port.onmessage = (ev) => {
+        if (!ev.data) return;
+        if (ev.data.type === "progress") {
+          lastActiveItemId = ev.data.itemId || lastActiveItemId;
+          lastPlayedMs = ev.data.playedMs || 0;
+          setOrbEnergy(ev.data.rms || 0);
+          send({ type: "audio.played", itemId: lastActiveItemId, playedMs: lastPlayedMs });
+        } else if (ev.data.type === "flushed") {
+          lastPlayedMs = ev.data.playedMs || 0;
+          send({ type: "audio.barge_in", itemId: ev.data.itemId || lastActiveItemId, playedMs: lastPlayedMs });
+          setOrbEnergy(0);
+        } else if (ev.data.type === "drained") {
+          setOrbEnergy(0);
+        }
+      };
+
+      audioReady = true;
+      els.startOverlay.classList.add("hidden");
+    }
+
+    function connectGateway() {
+      ws = new WebSocket(wsUrl);
+      ws.onopen = () => {
+        els.caption.textContent = "已连接 StepVoice 网关";
+      };
+      ws.onmessage = (ev) => {
+        let msg;
+        try { msg = JSON.parse(ev.data); } catch { return; }
+        switch (msg.type) {
+          case "snapshot":
+            renderSnapshot(msg.snapshot);
+            break;
+          case "audio.delta":
+            if (playoutNode && !usingWebRTC) {
+              const buf = base64ToArrayBuffer(msg.deltaBase64);
+              playoutNode.port.postMessage({ type: "push", itemId: msg.itemId, buffer: buf }, [buf]);
+            }
+            break;
+          case "audio.clear":
+            if (playoutNode && !usingWebRTC) {
+              playoutNode.port.postMessage({ type: "flush" });
+            }
+            break;
+          case "webrtc.start":
+            void startWebRTC(msg.sdpEndpoint || "/webrtc/sdp");
+            break;
+          case "webrtc.dc_send":
+            if (rtcDataChannel && rtcDataChannel.readyState === "open") {
+              rtcDataChannel.send(JSON.stringify(msg.payload));
+            }
+            break;
+          case "webrtc.stop":
+            stopWebRTC();
+            break;
+          case "transcript.user":
+            els.caption.textContent = `你: ${msg.text}`;
+            break;
+          case "transcript.assistant":
+            els.caption.textContent = msg.text;
+            break;
+          case "approval.show":
+            renderApproval(msg.approval);
+            break;
+          case "approval.clear":
+            renderApproval(null);
+            break;
+          case "error":
+            els.caption.textContent = `⚠ ${msg.message}`;
+            break;
+        }
+      };
+      ws.onclose = () => {
+        stopWebRTC();
+        els.statePill.textContent = "OFF";
+        els.caption.textContent = "会话已断开（可关闭此窗口）";
+      };
+    }
+
+    function beginPtt() {
+      if (!snapshot || snapshot.activationMode !== "ptt" || pttActive) return;
+      pttActive = true;
+      els.mobilePtt.classList.add("pressed");
+      syncMicGate();
+      send({ type: "ptt.start" });
+      renderSnapshot(snapshot);
+    }
+
+    function endPtt() {
+      if (!pttActive) return;
+      pttActive = false;
+      els.mobilePtt.classList.remove("pressed");
+      syncMicGate();
+      send({ type: "ptt.end" });
+      if (snapshot) renderSnapshot(snapshot);
+    }
+
+    els.startBtn.onclick = async () => {
+      try {
+        await initAudio();
+        connectGateway();
+      } catch (err) {
+        els.caption.textContent = `麦克风授权失败: ${err && err.message ? err.message : String(err)}`;
+      }
+    };
+
+    els.orbWrap.onclick = () => {
+      if (!snapshot) return;
+      if (snapshot.state === "SPEAKING") {
+        if (usingWebRTC) send({ type: "audio.barge_in", playedMs: 0 });
+        else if (playoutNode) playoutNode.port.postMessage({ type: "flush" });
+      } else if (snapshot.state === "STANDBY") {
+        send({ type: "control.wake" });
+      }
+    };
+
+    els.muteBtn.onclick = () => send({ type: "control.mute", muted: !localMuted });
+
+    els.modeBtn.onclick = () => {
+      if (!snapshot) return;
+      if (snapshot.outputMode === "tool-only") {
+        send({ type: "control.mode", activationMode: "vad", outputMode: "audio" });
+      } else if (snapshot.activationMode === "vad") {
+        send({ type: "control.mode", activationMode: "ptt", outputMode: "audio" });
+      } else {
+        send({ type: "control.mode", activationMode: "vad", outputMode: "tool-only" });
+      }
+    };
+
+    els.offBtn.onclick = () => {
+      send({ type: "control.disconnect" });
+      stopWebRTC();
+      try { mediaStream?.getTracks().forEach((t) => t.stop()); } catch {}
+      try { ws?.close(); } catch {}
+      window.close();
+    };
+
+    els.mobilePtt.addEventListener("pointerdown", (e) => { e.preventDefault(); beginPtt(); });
+    els.mobilePtt.addEventListener("pointerup", (e) => { e.preventDefault(); endPtt(); });
+    els.mobilePtt.addEventListener("pointercancel", () => endPtt());
+
+    window.addEventListener("keydown", (e) => {
+      if (e.code === "Space" && !e.repeat) {
+        if (snapshot && snapshot.activationMode === "ptt") {
+          e.preventDefault();
+          beginPtt();
+        }
+      }
+    });
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "Space" && pttActive) {
+        e.preventDefault();
+        endPtt();
+      }
+    });
+
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: "microphone" }).then((status) => {
+        if (status.state === "granted") els.startBtn.click();
+      }).catch(() => {});
+    }
+  </script>
+</body>
+</html>
