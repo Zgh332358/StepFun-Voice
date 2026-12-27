@@ -19,7 +19,7 @@ import {
   type ProviderKind,
   type VoiceConfig,
 } from "@stepvoice/protocol";
-import { detectChromiumBinary, launchFloatingCapsule } from "../browser-launcher.js";
+import { detectChromiumBinary, launchFloatingCapsule, openInSystemBrowser } from "../browser-launcher.js";
 import { StepCodeHostBridge } from "../step-host-bridge.js";
 import type { StepExtensionAPI, StepExtensionContext } from "../step-types.js";
 
@@ -104,7 +104,11 @@ export function createStepVoiceExtension(options: StepVoiceExtensionOptions = {}
         host: bridge,
         config: merged,
       });
-      const gw = new LocalVoiceGateway(ctrl);
+      const gw = new LocalVoiceGateway(ctrl, {
+        onOpenExternal: (audioUrl) => {
+          openInSystemBrowser(audioUrl);
+        },
+      });
       controller = ctrl;
       gateway = gw;
 

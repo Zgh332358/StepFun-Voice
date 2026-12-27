@@ -152,6 +152,10 @@
       flex-shrink: 0;
     }
     .banner.show { display: flex; }
+    .banner.warn { background: rgba(244, 63, 94, 0.12); border-color: rgba(244, 63, 94, 0.42); }
+    .banner.warn .banner-text { color: #fecdd3; }
+    .banner.info { background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35); }
+    .banner.info .banner-text { color: #a7f3d0; }
     .banner-text { color: #fde68a; line-height: 1.4; word-break: break-word; }
     .banner-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 
@@ -277,10 +281,10 @@
   </style>
 </head>
 <body>
-  <div id="startOverlay" class="start-overlay">
-    <button id="startBtn" class="start-btn">🎙 开启 StepVoice 实时语音</button>
-    <div class="hint">内嵌于 Step Code 右侧浏览器面板（Ctrl+T）· 启用 Chromium 硬件回声消除（AEC），外放也能随时插话打断</div>
-  </div>
+    <div id="startOverlay" class="start-overlay">
+      <button id="startBtn" class="start-btn">🎙 开启 StepVoice 实时语音</button>
+      <div id="overlayStatus" class="hint">内嵌于 Step Code 右侧浏览器面板（Ctrl+T）· 点击解锁扬声器并申请 Chromium 硬件回声消除（AEC）麦克风</div>
+    </div>
 
   <div class="app">
     <div class="header">
@@ -310,6 +314,18 @@
       </div>
     </div>
 
+    <div id="micBlockedBanner" class="banner warn">
+      <div id="micBlockedText" class="banner-text"></div>
+      <div class="banner-actions">
+        <button id="openExtBtn" class="btn active">🌐 在系统浏览器开启麦克风（保留侧边栏同步）</button>
+        <button id="retryMicBtn" class="btn">重试麦克风</button>
+      </div>
+    </div>
+
+    <div id="audioRoleBanner" class="banner info">
+      <div class="banner-text">🎙 系统浏览器音频桥已接管（Chromium 硬件 AEC）· 可最小化此标签页，回到 Step Code 右侧 Ctrl+T 看字幕与控制</div>
+    </div>
+
     <div id="approvalBanner" class="banner">
       <div id="approvalText" class="banner-text"></div>
       <div id="approvalActions" class="banner-actions"></div>
@@ -335,13 +351,15 @@
     const PLAYOUT_WORKLET_CODE = __PLAYOUT_WORKLET_CODE__;
 
     const params = new URLSearchParams(location.search);
-    const token = params.get("token") || "";
+    const token = params.get("token") || window.__STEPVOICE_TOKEN__ || "";
+    const clientRole = params.get("role") === "audio" ? "audio" : "full";
     const wsProtocol = location.protocol === "https:" ? "wss:" : "ws:";
-    const wsUrl = `${wsProtocol}//${location.host}/ws?token=${encodeURIComponent(token)}`;
+    const wsUrl = `${wsProtocol}//${location.host}/ws?token=${encodeURIComponent(token)}&role=${encodeURIComponent(clientRole)}`;
 
     const els = {
       startOverlay: document.getElementById("startOverlay"),
       startBtn: document.getElementById("startBtn"),
+      overlayStatus: document.getElementById("overlayStatus"),
       orbWrap: document.getElementById("orbWrap"),
       statePill: document.getElementById("statePill"),
       transportPill: document.getElementById("transportPill"),
@@ -352,6 +370,11 @@
       modeBtn: document.getElementById("modeBtn"),
       standbyBtn: document.getElementById("standbyBtn"),
       offBtn: document.getElementById("offBtn"),
+      micBlockedBanner: document.getElementById("micBlockedBanner"),
+      micBlockedText: document.getElementById("micBlockedText"),
+      openExtBtn: document.getElementById("openExtBtn"),
+      retryMicBtn: document.getElementById("retryMicBtn"),
+      audioRoleBanner: document.getElementById("audioRoleBanner"),
       approvalBanner: document.getElementById("approvalBanner"),
       approvalText: document.getElementById("approvalText"),
       approvalActions: document.getElementById("approvalActions"),
@@ -389,7 +412,8 @@
     let localMuted = false;
     let lastPlayedMs = 0;
     let lastActiveItemId = "";
-    let audioReady = false;
+    let playoutReady = false;
+    let micReady = false;
     let activeAssistantBubble = null;
 
     function send(msg) {
@@ -570,17 +594,52 @@
       syncMicGate();
     }
 
-    async function initAudio() {
-      if (audioReady) return;
+    async function initPlayout() {
+      if (playoutReady) {
+        if (audioCtx && audioCtx.state === "suspended") await audioCtx.resume();
+        return;
+      }
       audioCtx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
       await audioCtx.resume();
 
-      const captureUrl = URL.createObjectURL(new Blob([CAPTURE_WORKLET_CODE], { type: "application/javascript" }));
       const playoutUrl = URL.createObjectURL(new Blob([PLAYOUT_WORKLET_CODE], { type: "application/javascript" }));
-      await audioCtx.audioWorklet.addModule(captureUrl);
       await audioCtx.audioWorklet.addModule(playoutUrl);
-      URL.revokeObjectURL(captureUrl);
       URL.revokeObjectURL(playoutUrl);
+
+      playoutNode = new AudioWorkletNode(audioCtx, "stepvoice-playout-processor", {
+        processorOptions: { sourceSampleRate: 24000, reserveMs: 60 },
+      });
+      playoutNode.connect(audioCtx.destination);
+
+      playoutNode.port.onmessage = (ev) => {
+        if (!ev.data) return;
+        if (ev.data.type === "progress") {
+          lastActiveItemId = ev.data.itemId || lastActiveItemId;
+          lastPlayedMs = ev.data.playedMs || 0;
+          setOrbEnergy(ev.data.rms || 0);
+          send({ type: "audio.played", itemId: lastActiveItemId, playedMs: lastPlayedMs });
+        } else if (ev.data.type === "flushed") {
+          lastPlayedMs = ev.data.playedMs || 0;
+          send({ type: "audio.barge_in", itemId: ev.data.itemId || lastActiveItemId, playedMs: lastPlayedMs });
+          setOrbEnergy(0);
+        } else if (ev.data.type === "drained") {
+          setOrbEnergy(0);
+        }
+      };
+
+      playoutReady = true;
+    }
+
+    async function initMic() {
+      if (micReady) return true;
+      await initPlayout();
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error("当前浏览器环境不支持 getUserMedia 麦克风采集");
+      }
+
+      const captureUrl = URL.createObjectURL(new Blob([CAPTURE_WORKLET_CODE], { type: "application/javascript" }));
+      await audioCtx.audioWorklet.addModule(captureUrl);
+      URL.revokeObjectURL(captureUrl);
 
       mediaStream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -602,11 +661,6 @@
       captureNode.connect(silentGain);
       silentGain.connect(audioCtx.destination);
 
-      playoutNode = new AudioWorkletNode(audioCtx, "stepvoice-playout-processor", {
-        processorOptions: { sourceSampleRate: 24000, reserveMs: 60 },
-      });
-      playoutNode.connect(audioCtx.destination);
-
       captureNode.port.onmessage = (ev) => {
         if (!ev.data || ev.data.type !== "pcm" || usingWebRTC) return;
         const { buffer, rms } = ev.data;
@@ -617,24 +671,17 @@
         send({ type: "audio.append", audioBase64: arrayBufferToBase64(buffer), rms });
       };
 
-      playoutNode.port.onmessage = (ev) => {
-        if (!ev.data) return;
-        if (ev.data.type === "progress") {
-          lastActiveItemId = ev.data.itemId || lastActiveItemId;
-          lastPlayedMs = ev.data.playedMs || 0;
-          setOrbEnergy(ev.data.rms || 0);
-          send({ type: "audio.played", itemId: lastActiveItemId, playedMs: lastPlayedMs });
-        } else if (ev.data.type === "flushed") {
-          lastPlayedMs = ev.data.playedMs || 0;
-          send({ type: "audio.barge_in", itemId: ev.data.itemId || lastActiveItemId, playedMs: lastPlayedMs });
-          setOrbEnergy(0);
-        } else if (ev.data.type === "drained") {
-          setOrbEnergy(0);
-        }
-      };
+      micReady = true;
+      els.micBlockedBanner.classList.remove("show");
+      if (clientRole === "audio") {
+        els.audioRoleBanner.classList.add("show");
+      }
+      syncMicGate();
+      return true;
+    }
 
-      audioReady = true;
-      els.startOverlay.classList.add("hidden");
+    async function initAudio() {
+      await initMic();
     }
 
     function connectGateway() {
@@ -710,13 +757,33 @@
       if (snapshot) renderSnapshot(snapshot);
     }
 
-    els.startBtn.onclick = async () => {
+    async function activateSession() {
+      if (!ws || ws.readyState === WebSocket.CLOSED) connectGateway();
       try {
-        await initAudio();
-        connectGateway();
+        await initPlayout();
       } catch (err) {
-        els.subcaption.textContent = `麦克风授权失败: ${err && err.message ? err.message : String(err)}`;
+        els.overlayStatus.textContent = `音频初始化失败: ${err && err.message ? err.message : String(err)}`;
       }
+      // Always dismiss overlay after unlocking speaker AudioContext so the side panel is immediately usable
+      els.startOverlay.classList.add("hidden");
+      try {
+        await initMic();
+        appendBubble("system", "麦克风（Chromium 硬件 AEC）与扬声器均已就绪，可直接说话！");
+      } catch (err) {
+        const msg = err && err.message ? err.message : String(err);
+        els.micBlockedText.textContent =
+          `当前内置侧边浏览器拦截了麦克风权限（${msg}）。扬声器与文字已可用；点下方按钮在系统浏览器打开音频桥即可启用硬件 AEC 麦克风，同时本侧边栏保持实时同步！`;
+        els.micBlockedBanner.classList.add("show");
+        appendBubble("system", `麦克风被内置浏览器拦截（${msg}），可点击上方按钮用系统浏览器接管麦克风，或直接发文字听语音回复。`);
+      }
+    }
+
+    els.startBtn.onclick = () => void activateSession();
+    els.retryMicBtn.onclick = () => void activateSession();
+    els.openExtBtn.onclick = () => {
+      send({ type: "client.role", role: "monitor" });
+      send({ type: "control.open_external" });
+      appendBubble("system", "已在系统浏览器打开音频桥，请在浏览器中点击「允许麦克风」，本侧边栏将自动同步字幕与状态。");
     };
 
     els.orbWrap.onclick = () => {
@@ -781,9 +848,12 @@
       }
     });
 
+    // Always connect gateway immediately on load so state/status/transcripts appear right away
+    connectGateway();
+
     if (navigator.permissions && navigator.permissions.query) {
       navigator.permissions.query({ name: "microphone" }).then((status) => {
-        if (status.state === "granted") els.startBtn.click();
+        if (status.state === "granted") void activateSession();
       }).catch(() => {});
     }
   </script>

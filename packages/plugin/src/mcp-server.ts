@@ -28,7 +28,7 @@ import {
   type ResolvedProviderAuth,
   type VadPreset,
 } from "@stepvoice/protocol";
-import { detectChromiumBinary, launchFloatingCapsule } from "./browser-launcher.js";
+import { detectChromiumBinary, launchFloatingCapsule, openInSystemBrowser } from "./browser-launcher.js";
 
 /**
  * Safely inspect local Step Code Desktop credential files at runtime in memory only.
@@ -282,7 +282,11 @@ async function handleToolCall(name: string, args: Record<string, unknown>): Prom
           vadPreset: (args.vad_preset as VadPreset | undefined) ?? "coding",
         },
       });
-      const gw = new LocalVoiceGateway(ctrl);
+      const gw = new LocalVoiceGateway(ctrl, {
+        onOpenExternal: (audioUrl) => {
+          openInSystemBrowser(audioUrl);
+        },
+      });
       controller = ctrl;
       gateway = gw;
 

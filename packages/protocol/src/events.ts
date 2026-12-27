@@ -199,5 +199,7 @@ export type CompanionToGatewayMessage =
   | { type: "control.wake" }
   | { type: "control.standby" }
   | { type: "control.disconnect" }
+  | { type: "control.open_external" }
+  | { type: "client.role"; role: "full" | "audio" | "monitor" }
   | { type: "approval.choose"; token: string; choiceIndex: number }
   | { type: "text.send"; text: string };

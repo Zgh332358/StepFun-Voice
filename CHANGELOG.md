@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.3 — Clean Bookmarkable `http://127.0.0.1:18795/` Loopback URL
+
+- **Fixed `Unauthorized: invalid StepVoice session token` when opening bare `http://127.0.0.1:18795/` in Step Code `Ctrl+T`**:
+  - Step Code's LLM/UI often truncates or omits `?token=...` query strings in chat links, and users naturally bookmark bare `http://127.0.0.1:18795/`.
+  - `GET /` on verified loopback (`Host` + `Origin` + `Sec-Fetch-Site !== "cross-site"` + `X-Frame-Options: DENY` + `frame-ancestors 'none'`) now serves the page directly with the per-run 256-bit WS token injected server-side, while `/ws` and `POST /webrtc/sdp` continue strictly enforcing the 256-bit token + loopback checks.
+
+## 0.1.2 — Ctrl+T WebView Mic Permission Fallback & Dual-Client Audio Sync
+
+- **Fixed "clicking start button appears unresponsive" inside Step Code `Ctrl+T` WebView**:
+  - Previously, `getUserMedia` threw `Permission denied` (Step Code Electron WebView blocks mic permission by default) and wrote the error to text hidden *behind* `#startOverlay`, while blocking WebSocket connection.
+  - Now WebSocket connects immediately on page load, speaker `AudioWorklet` unlocks independently of mic permission, `#startOverlay` always dismisses cleanly, and a visible banner offers a **1-click "在系统浏览器开启麦克风（保留侧边栏同步）"** bridge.
+- **Added Multi-Client Sync in `LocalVoiceGateway`**: `Ctrl+T` stays live as a synced visual controller (orb, transcripts, approvals, mute/VAD/PTT controls) while an OS browser tab (`?role=audio`) handles hardware Chromium-AEC mic & speaker with zero duplicate audio echo.
+
 ## 0.1.1 — Live StepFun Schema Fix & `Ctrl+T` Side-Panel UX
 
 - **Fixed StepFun `stepaudio-3-realtime` 400 error (`session.tools[0].function.name` missing)**: `StepFunRealtimeDriver` now serializes `session.tools` into StepFun's required nested `{ type: "function", function: { name, description, parameters } }` format while `CompatRealtimeDriver` keeps standard flat OpenAI Realtime tools.

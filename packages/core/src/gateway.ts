@@ -12,9 +12,17 @@ export interface LocalVoiceGatewayInfo {
   port: number;
   token: string;
   capsuleUrl: string;
+  audioBridgeUrl: string;
   wsUrl: string;
   sdpUrl: string;
 }
+
+export interface LocalVoiceGatewayOptions {
+  /** Called when a WebView client (like Step Code Ctrl+T) requests opening the audio bridge in the OS browser */
+  onOpenExternal?: (audioBridgeUrl: string) => void;
+}
+
+type ClientRole = "full" | "audio" | "monitor";
 
 function constantTimeEquals(a: string, b: string): boolean {
   const bufA = Buffer.from(a, "utf8");
@@ -25,22 +33,25 @@ function constantTimeEquals(a: string, b: string): boolean {
 
 /**
  * Security-hardened loopback HTTP + WebSocket + WebRTC SDP proxy gateway.
- * - Binds strictly to 127.0.0.1 on an ephemeral port (0).
+ * - Binds strictly to 127.0.0.1 (prefers 18795, falls back to ephemeral port 0).
  * - Requires a 256-bit per-run token on HTTP, WS upgrade, and WebRTC SDP endpoints.
  * - Rejects non-loopback Host/Origin headers (prevents DNS rebinding & cross-site hijacking).
- * - API keys never cross this boundary (StepFun WS auth & OpenAI SDP exchange run server-side).
+ * - Supports multi-client sync: e.g., Step Code `Ctrl+T` side panel stays live as `"monitor"`
+ *   while an OS browser tab runs as `"audio"` (Chromium hardware AEC) with zero double speaker playback.
  */
 export class LocalVoiceGateway {
   private readonly controller: VoiceSessionController;
+  private readonly options: LocalVoiceGatewayOptions;
   private readonly token: string;
   private server: Server | null = null;
   private wss: WebSocketServer | null = null;
-  private activeClient: WebSocket | null = null;
+  private readonly clients = new Map<WebSocket, { role: ClientRole }>();
   private unsubOutbound: (() => void) | null = null;
   private boundPort = 0;
 
-  constructor(controller: VoiceSessionController) {
+  constructor(controller: VoiceSessionController, options: LocalVoiceGatewayOptions = {}) {
     this.controller = controller;
+    this.options = options;
     this.token = randomBytes(32).toString("hex");
   }
 
@@ -67,8 +78,12 @@ export class LocalVoiceGateway {
         return;
       }
 
+      const rawRole = parsed.searchParams.get("role");
+      const initialRole: ClientRole =
+        rawRole === "audio" || rawRole === "monitor" ? rawRole : "full";
+
       wss.handleUpgrade(req, socket, head, (ws) => {
-        this.attachClient(ws);
+        this.attachClient(ws, initialRole);
       });
     });
 
@@ -84,7 +99,6 @@ export class LocalVoiceGateway {
     try {
       await listenOn(preferredPort);
     } catch (err) {
-      // If preferred port (e.g. 18795) is busy, fall back cleanly to an ephemeral port
       if (preferredPort !== 0 && (err as NodeJS.ErrnoException)?.code === "EADDRINUSE") {
         await listenOn(0);
       } else {
@@ -98,7 +112,7 @@ export class LocalVoiceGateway {
     this.wss = wss;
 
     this.unsubOutbound = this.controller.onCompanionOutbound((msg) => {
-      this.sendToClient(msg);
+      this.broadcastToClients(msg);
     });
 
     const info = this.getInfo();
@@ -107,10 +121,11 @@ export class LocalVoiceGateway {
   }
 
   getInfo(): LocalVoiceGatewayInfo {
-    const capsuleUrl = `http://127.0.0.1:${this.boundPort}/?token=${this.token}`;
+    const capsuleUrl = `http://127.0.0.1:${this.boundPort}/`;
+    const audioBridgeUrl = `http://127.0.0.1:${this.boundPort}/?role=audio`;
     const wsUrl = `ws://127.0.0.1:${this.boundPort}/ws?token=${this.token}`;
     const sdpUrl = `http://127.0.0.1:${this.boundPort}/webrtc/sdp?token=${this.token}`;
-    return { port: this.boundPort, token: this.token, capsuleUrl, wsUrl, sdpUrl };
+    return { port: this.boundPort, token: this.token, capsuleUrl, audioBridgeUrl, wsUrl, sdpUrl };
   }
 
   async stop(): Promise<void> {
@@ -119,15 +134,15 @@ export class LocalVoiceGateway {
     this.controller.setCapsuleUrl(null);
     this.controller.setCompanionConnected(false);
 
-    if (this.activeClient) {
+    for (const ws of this.clients.keys()) {
       try {
-        this.activeClient.close(1000, "gateway_shutdown");
-        this.activeClient.terminate();
+        ws.close(1000, "gateway_shutdown");
+        ws.terminate();
       } catch {
         // ignore
       }
-      this.activeClient = null;
     }
+    this.clients.clear();
 
     if (this.wss) {
       for (const client of this.wss.clients) {
@@ -172,14 +187,13 @@ export class LocalVoiceGateway {
       return;
     }
 
-    const tokenParam = parsed.searchParams.get("token") ?? "";
-    if (!constantTimeEquals(tokenParam, this.token)) {
-      res.writeHead(401, { "Content-Type": "text/plain; charset=utf-8" });
-      res.end("Unauthorized: invalid StepVoice session token");
-      return;
-    }
-
     if (parsed.pathname === "/webrtc/sdp" && req.method === "POST") {
+      const tokenParam = parsed.searchParams.get("token") ?? "";
+      if (!constantTimeEquals(tokenParam, this.token)) {
+        res.writeHead(401, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Unauthorized: invalid StepVoice session token");
+        return;
+      }
       const offerSdp = await this.readBody(req, 64 * 1024);
       try {
         const result = await this.controller.exchangeWebRTCSdp(offerSdp);
@@ -197,14 +211,27 @@ export class LocalVoiceGateway {
     }
 
     if (parsed.pathname === "/" || parsed.pathname === "/index.html") {
+      // Allow clean bare http://127.0.0.1:18795/ navigation on loopback (SOP + frame-ancestors + Sec-Fetch-Site protect it),
+      // while still rejecting explicitly supplied invalid tokens.
+      const explicitToken = parsed.searchParams.get("token");
+      if (explicitToken !== null && !constantTimeEquals(explicitToken, this.token)) {
+        res.writeHead(401, { "Content-Type": "text/plain; charset=utf-8" });
+        res.end("Unauthorized: invalid StepVoice session token");
+        return;
+      }
+      const injectedHtml = html.replace(
+        "<script>",
+        `<script>window.__STEPVOICE_TOKEN__=${JSON.stringify(this.token)};</script>\n  <script>`,
+      );
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Cache-Control": "no-store",
         "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
         "Content-Security-Policy":
-          "default-src 'self'; script-src 'self' 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*;",
+          "default-src 'self'; frame-ancestors 'none'; script-src 'self' 'unsafe-inline' blob:; worker-src blob:; style-src 'unsafe-inline'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*;",
       });
-      res.end(html);
+      res.end(injectedHtml);
       return;
     }
 
@@ -224,21 +251,29 @@ export class LocalVoiceGateway {
     });
   }
 
-  private attachClient(ws: WebSocket): void {
-    if (this.activeClient && this.activeClient.readyState === this.activeClient.OPEN) {
-      try {
-        this.activeClient.close(1000, "replaced_by_new_capsule");
-      } catch {
-        // ignore
-      }
+  private attachClient(ws: WebSocket, initialRole: ClientRole): void {
+    this.clients.set(ws, { role: initialRole });
+    this.controller.setCompanionConnected(this.clients.size > 0);
+
+    try {
+      ws.send(JSON.stringify({ type: "snapshot", snapshot: this.controller.getSnapshot() }));
+    } catch {
+      // ignore
     }
-    this.activeClient = ws;
-    this.controller.setCompanionConnected(true);
 
     ws.on("message", (raw) => {
       try {
         const text = typeof raw === "string" ? raw : raw.toString("utf8");
         const msg = JSON.parse(text) as CompanionToGatewayMessage;
+        if (msg.type === "client.role") {
+          const entry = this.clients.get(ws);
+          if (entry) entry.role = msg.role;
+          return;
+        }
+        if (msg.type === "control.open_external") {
+          this.options.onOpenExternal?.(this.getInfo().audioBridgeUrl);
+          return;
+        }
         this.controller.handleCompanionMessage(msg);
       } catch {
         // ignore malformed companion frames
@@ -246,20 +281,45 @@ export class LocalVoiceGateway {
     });
 
     ws.on("close", () => {
-      if (this.activeClient === ws) {
-        this.activeClient = null;
-        this.controller.setCompanionConnected(false);
-      }
+      this.clients.delete(ws);
+      this.controller.setCompanionConnected(this.clients.size > 0);
     });
   }
 
-  private sendToClient(msg: GatewayToCompanionMessage): void {
-    const client = this.activeClient;
-    if (!client || client.readyState !== client.OPEN) return;
-    try {
-      client.send(JSON.stringify(msg));
-    } catch {
-      // ignore closed socket races
+  private broadcastToClients(msg: GatewayToCompanionMessage): void {
+    if (this.clients.size === 0) return;
+
+    const isAudioFrame =
+      msg.type === "audio.delta" ||
+      msg.type === "audio.clear" ||
+      msg.type === "webrtc.start" ||
+      msg.type === "webrtc.dc_send" ||
+      msg.type === "webrtc.stop";
+
+    // If a dedicated "audio" client (OS browser tab with hardware AEC) is connected,
+    // route audio strictly to it so Step Code Ctrl+T ("monitor"/"full") never plays duplicate echo!
+    let hasDedicatedAudio = false;
+    if (isAudioFrame) {
+      for (const meta of this.clients.values()) {
+        if (meta.role === "audio") {
+          hasDedicatedAudio = true;
+          break;
+        }
+      }
+    }
+
+    const serialized = JSON.stringify(msg);
+    for (const [ws, meta] of this.clients.entries()) {
+      if (ws.readyState !== ws.OPEN) continue;
+      if (isAudioFrame) {
+        if (meta.role === "monitor") continue;
+        if (hasDedicatedAudio && meta.role !== "audio") continue;
+      }
+      try {
+        ws.send(serialized);
+      } catch {
+        // ignore closed socket races
+      }
     }
   }
 
@@ -275,6 +335,11 @@ export class LocalVoiceGateway {
     const host = (req.headers.host ?? "").toLowerCase();
     const expectedHosts = new Set([`127.0.0.1:${this.boundPort}`, `localhost:${this.boundPort}`]);
     if (this.boundPort > 0 && !expectedHosts.has(host)) {
+      return false;
+    }
+
+    const secFetchSite = String(req.headers["sec-fetch-site"] ?? "").toLowerCase();
+    if (secFetchSite === "cross-site") {
       return false;
     }
 

@@ -49,9 +49,32 @@ export function detectChromiumBinary(platform = process.platform): string | unde
   return candidates.find((p) => existsSync(p));
 }
 
+export function openInSystemBrowser(url: string): LaunchCapsuleResult {
+  if (process.env.SSH_CONNECTION && !process.env.DISPLAY && process.platform !== "win32") {
+    return { launched: false, strategy: "manual" };
+  }
+  try {
+    if (process.platform === "win32") {
+      const child = spawn("cmd.exe", ["/c", "start", "", url], { detached: true, stdio: "ignore" });
+      child.unref();
+      return { launched: true, strategy: "system-open" };
+    }
+    if (process.platform === "darwin") {
+      const child = spawn("open", [url], { detached: true, stdio: "ignore" });
+      child.unref();
+      return { launched: true, strategy: "system-open" };
+    }
+    const child = spawn("xdg-open", [url], { detached: true, stdio: "ignore" });
+    child.unref();
+    return { launched: true, strategy: "system-open" };
+  } catch {
+    return { launched: false, strategy: "manual" };
+  }
+}
+
 /**
  * Open the StepVoice Tier 1 floating capsule as a borderless Chromium --app mini-window
- * (380x164) so users get instant hardware AEC without a full browser tab cluttering their screen.
+ * (380x164) when explicitly requested (`/voice popout` or `open_window: true`).
  */
 export function launchFloatingCapsule(url: string): LaunchCapsuleResult {
   if (process.env.SSH_CONNECTION && !process.env.DISPLAY && process.platform !== "win32") {
@@ -73,21 +96,5 @@ export function launchFloatingCapsule(url: string): LaunchCapsuleResult {
     }
   }
 
-  try {
-    if (process.platform === "win32") {
-      const child = spawn("cmd.exe", ["/c", "start", "", url], { detached: true, stdio: "ignore" });
-      child.unref();
-      return { launched: true, strategy: "system-open" };
-    }
-    if (process.platform === "darwin") {
-      const child = spawn("open", [url], { detached: true, stdio: "ignore" });
-      child.unref();
-      return { launched: true, strategy: "system-open" };
-    }
-    const child = spawn("xdg-open", [url], { detached: true, stdio: "ignore" });
-    child.unref();
-    return { launched: true, strategy: "system-open" };
-  } catch {
-    return { launched: false, strategy: "manual" };
-  }
+  return openInSystemBrowser(url);
 }
