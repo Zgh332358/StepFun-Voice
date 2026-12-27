@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
 import type {
+  RealtimeFunctionToolSpec,
   RealtimeServerEvent,
   RealtimeSessionUpdatePayload,
 } from "@stepvoice/protocol";
@@ -18,8 +19,10 @@ const MAX_PRE_READY_AUDIO_QUEUE = 120; // ~2.4 seconds @ 20ms frames
 /**
  * StepFun stepaudio-3-realtime WebSocket Driver.
  * - Attaches Authorization: Bearer header strictly server-side (never exposed to browser).
- * - Waits for session.created -> sends session.update -> gates outbound audio until session.updated ACK.
- * - Supports full-duplex barge-in (response.cancel + conversation.item.truncate) and narrow tool calling.
+ * - Formats `session.tools` into StepFun's nested `{ type: "function", function: { name, description, parameters } }`
+ *   schema (required by StepFun Realtime API; flat OpenAI schema triggers HTTP/WS 400 `session.tools[0].function.name`).
+ * - Waits for `session.updated` ACK during `connect()` so schema/auth errors surface immediately rather than silently failing.
+ * - Supports full-duplex barge-in (`response.cancel` + `conversation.item.truncate`) and deduplicated function call parsing.
  */
 export class StepFunRealtimeDriver implements RealtimeDriver {
   readonly name: string = "stepfun-realtime";
@@ -30,9 +33,34 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
   private sessionUpdatedAcked = false;
   private preReadyAudioQueue: string[] = [];
   private closedManually = false;
+  private readonly dispatchedCallIds = new Set<string>();
+  private readonly callNamesById = new Map<string, string>();
+  private resolveHandshake: (() => void) | null = null;
+  private rejectHandshake: ((err: Error) => void) | null = null;
 
   constructor(options: StepFunDriverOptions) {
     this.options = options;
+  }
+
+  /**
+   * StepFun `stepaudio-3-realtime` requires Chat-Completions-style nested `function` tool objects.
+   * Subclasses (such as CompatRealtimeDriver) can override this for flat OpenAI Realtime servers.
+   */
+  protected formatSessionForWire(
+    patch: Partial<RealtimeSessionUpdatePayload>,
+  ): Record<string, unknown> {
+    const out: Record<string, unknown> = { ...patch };
+    if (Array.isArray(patch.tools)) {
+      out.tools = patch.tools.map((tool: RealtimeFunctionToolSpec) => ({
+        type: "function",
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: tool.parameters,
+        },
+      }));
+    }
+    return out;
   }
 
   async connect(sessionConfig: RealtimeSessionUpdatePayload, events: RealtimeDriverEvents): Promise<void> {
@@ -41,20 +69,40 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
     this.sessionUpdatedAcked = false;
     this.preReadyAudioQueue = [];
     this.closedManually = false;
+    this.dispatchedCallIds.clear();
+    this.callNamesById.clear();
 
     const timeoutMs = this.options.connectTimeoutMs ?? 12_000;
 
     await new Promise<void>((resolve, reject) => {
       let settled = false;
-      const timer = setTimeout(() => {
+      const finishOk = () => {
         if (settled) return;
         settled = true;
+        clearTimeout(timer);
+        this.resolveHandshake = null;
+        this.rejectHandshake = null;
+        resolve();
+      };
+      const finishErr = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        this.resolveHandshake = null;
+        this.rejectHandshake = null;
         try {
-          this.ws?.terminate();
+          this.ws?.close(1000, "handshake_failed");
         } catch {
           // ignore
         }
-        reject(new Error(`StepFun Realtime connection timed out after ${timeoutMs}ms`));
+        reject(err);
+      };
+
+      this.resolveHandshake = finishOk;
+      this.rejectHandshake = finishErr;
+
+      const timer = setTimeout(() => {
+        finishErr(new Error(`StepFun Realtime session handshake timed out after ${timeoutMs}ms`));
       }, timeoutMs);
 
       const headers: Record<string, string> = {
@@ -66,19 +114,13 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
       this.ws = ws;
 
       ws.on("open", () => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
         this.events.onConnected?.();
-        resolve();
       });
 
       ws.on("error", (err) => {
         const msg = err instanceof Error ? err.message : String(err);
         if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          reject(new Error(`StepFun Realtime WebSocket error: ${msg}`));
+          finishErr(new Error(`StepFun Realtime WebSocket error: ${msg}`));
           return;
         }
         this.events.onError?.("ws_error", msg);
@@ -87,9 +129,7 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
       ws.on("close", (code, reasonBuf) => {
         const reason = reasonBuf?.toString("utf8") || `code_${code}`;
         if (!settled) {
-          settled = true;
-          clearTimeout(timer);
-          reject(new Error(`StepFun Realtime closed during handshake (${code}): ${reason}`));
+          finishErr(new Error(`StepFun Realtime closed during handshake (${code}): ${reason}`));
           return;
         }
         this.ws = null;
@@ -106,7 +146,7 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
   updateSession(patch: Partial<RealtimeSessionUpdatePayload>): void {
     this.sendWire({
       type: "session.update",
-      session: patch,
+      session: this.formatSessionForWire(patch),
     });
   }
 
@@ -194,6 +234,8 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
     this.closedManually = true;
     this.preReadyAudioQueue = [];
     this.sessionUpdatedAcked = false;
+    this.resolveHandshake = null;
+    this.rejectHandshake = null;
     const ws = this.ws;
     this.ws = null;
     if (!ws) return;
@@ -218,6 +260,16 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
     this.ws.send(JSON.stringify(wire));
   }
 
+  private emitFunctionCallOnce(callId: string, name: string, argumentsJson: string, itemId?: string): void {
+    if (!callId || !name || this.dispatchedCallIds.has(callId)) return;
+    this.dispatchedCallIds.add(callId);
+    if (this.dispatchedCallIds.size > 256) {
+      const oldest = this.dispatchedCallIds.values().next().value;
+      if (oldest) this.dispatchedCallIds.delete(oldest);
+    }
+    this.events.onFunctionCall?.({ callId, name, argumentsJson, itemId });
+  }
+
   private handleRawMessage(raw: WebSocket.RawData): void {
     let event: RealtimeServerEvent;
     try {
@@ -232,8 +284,11 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
         if (this.initialConfig) {
           this.sendWire({
             type: "session.update",
-            session: this.initialConfig,
+            session: this.formatSessionForWire(this.initialConfig),
           });
+        } else {
+          this.sessionUpdatedAcked = true;
+          this.resolveHandshake?.();
         }
         break;
       }
@@ -242,7 +297,7 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
         this.sessionUpdatedAcked = true;
         const sessionObj = event.session as { id?: string } | undefined;
         this.events.onSessionReady?.(sessionObj?.id);
-        // Flush any buffered audio collected during the handshake window
+        this.resolveHandshake?.();
         while (this.preReadyAudioQueue.length > 0) {
           const chunk = this.preReadyAudioQueue.shift();
           if (chunk) {
@@ -304,13 +359,32 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
         break;
       }
 
+      case "response.output_item.added": {
+        const item = event.item as { type?: string; call_id?: string; name?: string } | undefined;
+        if (item?.type === "function_call" && item.call_id && item.name) {
+          this.callNamesById.set(item.call_id, item.name);
+        }
+        break;
+      }
+
       case "response.function_call_arguments.done": {
         const callId = typeof event.call_id === "string" ? event.call_id : "";
-        const name = typeof event.name === "string" ? event.name : "";
+        const name =
+          (typeof event.name === "string" && event.name) ||
+          this.callNamesById.get(callId) ||
+          "";
         const argumentsJson = typeof event.arguments === "string" ? event.arguments : "{}";
         const itemId = typeof event.item_id === "string" ? event.item_id : undefined;
-        if (callId && name) {
-          this.events.onFunctionCall?.({ callId, name, argumentsJson, itemId });
+        this.emitFunctionCallOnce(callId, name, argumentsJson, itemId);
+        break;
+      }
+
+      case "response.output_item.done": {
+        const item = event.item as
+          | { type?: string; id?: string; call_id?: string; name?: string; arguments?: string }
+          | undefined;
+        if (item?.type === "function_call" && item.call_id && item.name) {
+          this.emitFunctionCallOnce(item.call_id, item.name, item.arguments || "{}", item.id);
         }
         break;
       }
@@ -322,9 +396,13 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
       }
 
       case "error": {
-        const err = event.error as { code?: string; message?: string } | undefined;
-        const code = err?.code || "realtime_error";
+        const err = event.error as { code?: string | number; message?: string } | undefined;
+        const code = err?.code !== undefined ? String(err.code) : "realtime_error";
         const message = err?.message || (typeof event.message === "string" ? event.message : "Unknown realtime error");
+        if (this.rejectHandshake) {
+          this.rejectHandshake(new Error(`StepFun Realtime rejected session (${code}): ${message}`));
+          return;
+        }
         this.events.onError?.(code, message);
         break;
       }

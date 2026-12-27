@@ -60,11 +60,13 @@ test("StepVoice MCP stdio server initializes, lists 7 tools, runs doctor, starts
 
     const started = await callRpc(4, "tools/call", {
       name: "stepvoice_start",
-      arguments: { provider: "mock", open_window: false },
+      arguments: { provider: "mock" },
     });
     const startData = JSON.parse(started.result.content[0].text);
     assert.equal(startData.ok, true);
-    assert.ok(startData.capsuleUrl.startsWith("http://127.0.0.1:"));
+    assert.ok(startData.url.startsWith("http://127.0.0.1:"));
+    assert.equal(startData.launch.launched, false);
+    assert.equal(startData.launch.strategy, "side-panel");
 
     const spoken = await callRpc(5, "tools/call", {
       name: "stepvoice_speak",

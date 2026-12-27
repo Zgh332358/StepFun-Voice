@@ -34,7 +34,7 @@
     "prepare": "npm run build",
     "build": "npm run build -w @stepvoice/protocol && npm run build -w @stepvoice/ui && npm run build -w @stepvoice/core && npm run build -w @stepvoice/plugin",
     "build:desktop": "npm run build && npx esbuild packages/plugin/dist/mcp-server.js --bundle --platform=node --format=cjs --target=node20 --outfile=plugins/stepvoice/server/stepvoice-mcp.cjs && node -e \"require('fs').copyFileSync('LICENSE','plugins/stepvoice/LICENSE')\"",
-    "pack:desktop": "npm run build:desktop && python scripts/pack-desktop-zip.py",
+    "pack:desktop": "npm run build:desktop && node -e \"const {spawnSync}=require('child_process');const cmd=process.platform==='win32'?'python':'python3';const r=spawnSync(cmd,['scripts/pack-desktop-zip.py'],{stdio:'inherit'});process.exit(r.status??1)\"",
     "test": "npm run build && node --test \"packages/core/dist/*.test.js\" \"packages/plugin/dist/*.test.js\"",
     "typecheck": "npm run build",
     "demo": "npm run build && node packages/plugin/dist/cli-demo.js",

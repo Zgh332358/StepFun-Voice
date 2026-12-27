@@ -6,6 +6,8 @@ import type { CompanionToGatewayMessage, GatewayToCompanionMessage } from "@step
 import { getCompanionHtml } from "@stepvoice/ui";
 import type { VoiceSessionController } from "./controller.js";
 
+export const DEFAULT_LOCAL_GATEWAY_PORT = 18795;
+
 export interface LocalVoiceGatewayInfo {
   port: number;
   token: string;
@@ -70,13 +72,25 @@ export class LocalVoiceGateway {
       });
     });
 
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(preferredPort, "127.0.0.1", () => {
-        server.off("error", reject);
-        resolve();
+    const listenOn = (port: number) =>
+      new Promise<void>((resolve, reject) => {
+        server.once("error", reject);
+        server.listen(port, "127.0.0.1", () => {
+          server.off("error", reject);
+          resolve();
+        });
       });
-    });
+
+    try {
+      await listenOn(preferredPort);
+    } catch (err) {
+      // If preferred port (e.g. 18795) is busy, fall back cleanly to an ephemeral port
+      if (preferredPort !== 0 && (err as NodeJS.ErrnoException)?.code === "EADDRINUSE") {
+        await listenOn(0);
+      } else {
+        throw err;
+      }
+    }
 
     const addr = server.address() as AddressInfo;
     this.boundPort = addr.port;

@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   CompanionPairingManager,
+  DEFAULT_LOCAL_GATEWAY_PORT,
   deriveOpenAIEndpoints,
   deriveStepFunRealtimeWsUrl,
   detectLanIpv4,
@@ -181,7 +182,7 @@ const MCP_TOOLS = [
   {
     name: "stepvoice_start",
     description:
-      "Start the StepVoice full-duplex real-time voice session and Tier 1 Chromium-AEC floating capsule (default: StepFun stepaudio-3-realtime). Returns capsuleUrl (also embeddable in Step Code Browser pane).",
+      "Start the StepVoice full-duplex real-time voice session and local web studio (default: StepFun stepaudio-3-realtime). Returns url for Step Code's right-hand Browser panel (Ctrl+T). Does NOT pop up an external OS window by default.",
     inputSchema: {
       type: "object",
       properties: {
@@ -195,8 +196,8 @@ const MCP_TOOLS = [
         activation_mode: { type: "string", enum: ["vad", "ptt"], description: "VAD hands-free or Push-to-Talk." },
         output_mode: { type: "string", enum: ["audio", "brief", "tool-only"], description: "Spoken reply verbosity." },
         vad_preset: { type: "string", enum: ["coding", "chat"], description: "650ms coding pause vs 250ms chat pause." },
-        audio_plane: { type: "string", enum: ["capsule", "headless"], description: "Tier 1 Chromium AEC capsule or Tier 2 headless sidecar." },
-        open_window: { type: "boolean", description: "Auto-open floating Chromium-AEC capsule window (default: true)." },
+        audio_plane: { type: "string", enum: ["capsule", "headless"], description: "Tier 1 side-panel web audio or Tier 2 headless sidecar." },
+        open_window: { type: "boolean", description: "Pop out an external browser window (default: false; recommended to open url in Step Code Ctrl+T side browser)." },
       },
       additionalProperties: false,
     },
@@ -285,19 +286,26 @@ async function handleToolCall(name: string, args: Record<string, unknown>): Prom
       controller = ctrl;
       gateway = gw;
 
-      const info = await gw.start(0);
-      await ctrl.start();
+      try {
+        const info = await gw.start(DEFAULT_LOCAL_GATEWAY_PORT);
+        await ctrl.start();
 
-      let launch = { launched: false, strategy: "manual" as string };
-      if (audioPlane === "capsule" && args.open_window !== false) {
-        launch = launchFloatingCapsule(info.capsuleUrl);
+        let launch = { launched: false, strategy: "side-panel" as string };
+        if (audioPlane === "capsule" && args.open_window === true) {
+          launch = launchFloatingCapsule(info.capsuleUrl);
+        }
+        return {
+          ok: true,
+          url: info.capsuleUrl,
+          capsuleUrl: info.capsuleUrl,
+          open_hint: "按 Ctrl+T 打开 Step Code 右侧浏览器面板，粘贴或点击上面的 url 即可嵌入式使用（无弹窗）。",
+          launch,
+          snapshot: ctrl.getSnapshot(),
+        };
+      } catch (err) {
+        await stopAll();
+        throw err;
       }
-      return {
-        ok: true,
-        capsuleUrl: info.capsuleUrl,
-        launch,
-        snapshot: ctrl.getSnapshot(),
-      };
     }
 
     case "stepvoice_status": {

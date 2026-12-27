@@ -95,7 +95,7 @@ export const DEFAULT_VOICE_CONFIG: VoiceConfig = {
   vadPreset: "coding",
   idleTimeoutSeconds: 45,
   maxSessionMinutes: 30,
-  autoOpenCapsule: true,
+  autoOpenCapsule: false,
   sampleRate: 24000,
 };
 

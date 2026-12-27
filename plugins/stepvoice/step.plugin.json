@@ -1,8 +1,8 @@
 {
   "id": "stepvoice",
   "name": "StepVoice · 嵌入式实时语音搭档",
-  "description": "面向 Step Code 的轻量化全双工实时语音交互插件：默认接入阶跃星辰 stepaudio-3-realtime（自动复用 Step Code 登录态），支持 OpenAI WebRTC/Live 与本地兼容网关，内置零原生编译 Chromium-AEC 悬浮胶囊、口语蒸馏播报及手机/ESP32 伴侣配对。",
-  "version": "0.1.0",
+  "description": "面向 Step Code 的轻量化全双工实时语音交互插件：默认接入阶跃星辰 stepaudio-3-realtime（自动复用 Step Code 登录态），返回本地网页 URL 直接在 Step Code 右侧浏览器面板（Ctrl+T）嵌入使用，无外部弹窗，内置 Chromium-AEC 回声消除、口语蒸馏播报与手机/ESP32 伴侣配对。",
+  "version": "0.1.1",
   "skills": [
     "skills"
   ],

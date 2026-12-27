@@ -165,7 +165,7 @@ test("VoiceSessionController handles dispatch_task, mid-run steer, barge-in trun
   assert.equal(controller.getSnapshot().state, "OFF");
 });
 
-test("StepFunRealtimeDriver sends Authorization header, waits for session.updated ACK, and flushes queued audio", async () => {
+test("StepFunRealtimeDriver sends Authorization header, nested function tools, waits for session.updated ACK, and flushes queued audio", async () => {
   const receivedFrames: Array<Record<string, unknown>> = [];
   let seenAuthHeader = "";
 
@@ -178,6 +178,17 @@ test("StepFunRealtimeDriver sends Authorization header, waits for session.update
       const msg = JSON.parse(raw.toString("utf8")) as Record<string, unknown>;
       receivedFrames.push(msg);
       if (msg.type === "session.update") {
+        // Verify StepFun's required nested function tool schema
+        const session = msg.session as { tools?: Array<{ type?: string; function?: { name?: string } }> };
+        if (!session.tools?.[0]?.function?.name) {
+          ws.send(
+            JSON.stringify({
+              type: "error",
+              error: { code: 400, message: "session.tools[0].function.name missing" },
+            }),
+          );
+          return;
+        }
         ws.send(JSON.stringify({ type: "session.updated", session: { id: "sf_sess_1" } }));
       }
     });
@@ -200,7 +211,14 @@ test("StepFunRealtimeDriver sends Authorization header, waits for session.update
       input_audio_format: "pcm16",
       output_audio_format: "pcm16",
       turn_detection: { type: "server_vad", threshold: 0.5, prefix_padding_ms: 350, silence_duration_ms: 650 },
-      tools: [],
+      tools: [
+        {
+          type: "function",
+          name: "dispatch_task",
+          description: "Dispatch task to Step Code",
+          parameters: { type: "object", properties: { prompt: { type: "string" } }, required: ["prompt"] },
+        },
+      ],
       tool_choice: "auto",
     },
     {
@@ -210,17 +228,60 @@ test("StepFunRealtimeDriver sends Authorization header, waits for session.update
     },
   );
 
-  // Queue audio immediately before session.updated ACK finishes
   driver.appendAudio("AQIDBA==");
-  await new Promise((r) => setTimeout(r, 80));
+  await new Promise((r) => setTimeout(r, 40));
 
   assert.equal(seenAuthHeader, "Bearer sk-step-secret-123");
   assert.equal(readySessionId, "sf_sess_1");
+  const updateFrame = receivedFrames.find((f) => f.type === "session.update") as {
+    session?: { tools?: Array<{ type: string; function?: { name: string } }> };
+  };
+  assert.equal(updateFrame?.session?.tools?.[0]?.function?.name, "dispatch_task");
   const types = receivedFrames.map((f) => f.type);
-  assert.ok(types.indexOf("session.update") >= 0);
   assert.ok(types.indexOf("input_audio_buffer.append") > types.indexOf("session.update"));
 
   await driver.disconnect();
+  for (const c of wss.clients) c.terminate();
+  wss.close();
+  server.closeAllConnections?.();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+test("StepFunRealtimeDriver rejects connect() immediately when server returns error on session.update", async () => {
+  const server = createServer();
+  const wss = new WebSocketServer({ server });
+  wss.on("connection", (ws) => {
+    ws.send(JSON.stringify({ type: "session.created", session: { id: "sf_err" } }));
+    ws.on("message", () => {
+      ws.send(JSON.stringify({ type: "error", error: { code: 400, message: "bad session param" } }));
+    });
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const { port } = server.address() as AddressInfo;
+
+  const driver = new StepFunRealtimeDriver({
+    wsUrl: `ws://127.0.0.1:${port}/v1/realtime?model=stepaudio-3-realtime`,
+    apiKey: "sk-test",
+  });
+
+  await assert.rejects(
+    driver.connect(
+      {
+        modalities: ["text", "audio"],
+        instructions: "test",
+        voice: "qingchunshaonv",
+        input_audio_format: "pcm16",
+        output_audio_format: "pcm16",
+        turn_detection: null,
+        tools: [],
+        tool_choice: "auto",
+      },
+      {},
+    ),
+    /bad session param/,
+  );
+
   for (const c of wss.clients) c.terminate();
   wss.close();
   server.closeAllConnections?.();

@@ -1,5 +1,6 @@
 import {
   CompanionPairingManager,
+  DEFAULT_LOCAL_GATEWAY_PORT,
   deriveOpenAIEndpoints,
   deriveStepFunRealtimeWsUrl,
   detectLanIpv4,
@@ -108,7 +109,7 @@ export function createStepVoiceExtension(options: StepVoiceExtensionOptions = {}
       gateway = gw;
 
       try {
-        const info = await gw.start(0);
+        const info = await gw.start(DEFAULT_LOCAL_GATEWAY_PORT);
         bridge.setVoiceActive(true);
         await ctrl.start();
 
@@ -121,18 +122,17 @@ export function createStepVoiceExtension(options: StepVoiceExtensionOptions = {}
 
         if (shouldAutoLaunch) {
           const launched = launchFloatingCapsule(info.capsuleUrl);
-          if (launched.launched) {
-            ctx.ui.notify(
-              `StepVoice 已启动（${ctrl.getConfig().provider} / ${ctrl.getConfig().model} · ${launched.strategy}）。胶囊地址：${info.capsuleUrl}`,
-              "info",
-            );
-          } else {
-            ctx.ui.notify(`StepVoice 已就绪，请在浏览器打开语音胶囊：${info.capsuleUrl}`, "info");
-          }
+          ctx.ui.notify(
+            `StepVoice 已启动（${ctrl.getConfig().provider} / ${ctrl.getConfig().model} · ${launched.strategy}）。页面地址：${info.capsuleUrl}`,
+            "info",
+          );
         } else if (merged.audioPlane === "headless") {
           ctx.ui.notify(`StepVoice 已在 Tier 2 无窗 Sidecar 模式启动（${ctrl.getConfig().model}）。`, "info");
         } else {
-          ctx.ui.notify(`StepVoice 已就绪：${info.capsuleUrl}`, "info");
+          ctx.ui.notify(
+            `StepVoice 已就绪（${ctrl.getConfig().model}）。按 Ctrl+T 在侧边浏览器打开：${info.capsuleUrl}（如需独立小窗请运行 /voice popout）`,
+            "info",
+          );
         }
 
         pi.appendEntry?.("stepvoice:prefs", {
@@ -312,14 +312,14 @@ export function createStepVoiceExtension(options: StepVoiceExtensionOptions = {}
           return;
         }
 
-        if (sub === "url") {
+        if (sub === "url" || sub === "popout") {
           const url = gateway?.getInfo().capsuleUrl;
           if (!url) {
             ctx.ui.notify("StepVoice 当前未启动，请先运行 /voice。", "warning");
             return;
           }
-          if (!options.disableAutoLaunch) launchFloatingCapsule(url);
-          ctx.ui.notify(`语音胶囊地址：${url}`, "info");
+          if (sub === "popout" && !options.disableAutoLaunch) launchFloatingCapsule(url);
+          ctx.ui.notify(`StepVoice 语音页面地址（推荐 Ctrl+T 侧边栏打开）：${url}`, "info");
           return;
         }
 

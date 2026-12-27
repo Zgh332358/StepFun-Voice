@@ -1,11 +1,16 @@
+import json
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 repo_root = Path(__file__).resolve().parent.parent
 plugin_root = (repo_root / "plugins" / "stepvoice").resolve(strict=True)
+manifest = json.loads((plugin_root / "step.plugin.json").read_text(encoding="utf-8"))
+version = manifest["version"]
+plugin_id = manifest["id"]
+
 out_dir = repo_root / "dist-release"
 out_dir.mkdir(parents=True, exist_ok=True)
-output = out_dir / "stepvoice-0.1.0.zip"
+output = out_dir / f"{plugin_id}-{version}.zip"
 if output.exists():
     output.unlink()
 

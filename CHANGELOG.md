@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 — Live StepFun Schema Fix & `Ctrl+T` Side-Panel UX
+
+- **Fixed StepFun `stepaudio-3-realtime` 400 error (`session.tools[0].function.name` missing)**: `StepFunRealtimeDriver` now serializes `session.tools` into StepFun's required nested `{ type: "function", function: { name, description, parameters } }` format while `CompatRealtimeDriver` keeps standard flat OpenAI Realtime tools.
+- **Fail-fast handshake verification**: `StepFunRealtimeDriver.connect()` now awaits `session.updated` ACK and surfaces upstream `400`/schema errors immediately instead of silently succeeding on socket open.
+- **No jarring popup window by default (`Ctrl+T` Side-Panel First)**: `stepvoice_start` and `/voice` now default to `open_window: false`, bind preferred loopback port `18795` (with automatic fallback), and return a clean local web URL designed for Step Code's built-in right-hand Browser panel (`Ctrl+T`).
+- **Upgraded Side-Panel Voice Studio UI**: `@stepvoice/ui` now renders a full-height vertical voice studio with live scrolling transcript bubbles, reactive orb, inline approvals, and text whisper input (while staying single-file zero-CDN ~33 KiB).
+- **Cross-platform macOS/Windows `pack:desktop`**: Automatically resolves `python3` on macOS/Linux and `python` on Windows.
+
 ## 0.1.0 — Full Phase 1 + Phase 2 + Phase 3 Architecture Release
 
 ### Phase 1 (Core MVP)

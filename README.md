@@ -119,14 +119,14 @@ npm install
 npm run pack:desktop
 ```
 
-构建完成后会生成并校验 `dist-release/stepvoice-0.1.0.zip`。
+构建完成后会生成并校验 `dist-release/stepvoice-0.1.1.zip`。
 
 2. 在 **Step Code 桌面端** 中导入：
    - 打开 **Plugins → New → Import plugin**；
-   - 选择 `dist-release/stepvoice-0.1.0.zip` 完成导入并确认启用 **StepVoice · 嵌入式实时语音搭档**。
+   - 选择 `dist-release/stepvoice-0.1.1.zip` 完成导入并确认启用 **StepVoice · 嵌入式实时语音搭档**。
 3. 新建对话，选中 `stepvoice` 插件/技能后发送：
-   > 先用 stepvoice 帮我做一次语音体检，然后启动 stepaudio-3-realtime 实时语音胶囊。
-4. 自动弹出 390×170 无边框悬浮胶囊（也可将返回的 `http://127.0.0.1:<port>/?token=...` 直接贴入 Step Code 右侧浏览器面板 `Ctrl+T`），点击授权麦克风即可开聊。
+   > 先用 stepvoice 帮我做一次语音体检，然后启动 stepaudio-3-realtime 实时语音。
+4. 默认**不弹外部窗口**，直接返回本地网页链接（优先绑定 `http://127.0.0.1:18795/?token=...`），按 **`Ctrl+T`** 在 Step Code 右侧浏览器面板打开并授权麦克风即可开聊。
 
 ### 方式二：Step Code CLI（原生 `pi-package` 一行安装）
 

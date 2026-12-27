@@ -5,12 +5,13 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
   <meta name="theme-color" content="#0c0f14" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>StepVoice · Step Code</title>
+  <title>StepVoice · Step Code 语音侧边栏</title>
   <style>
     :root {
       --bg: #0c0f14;
-      --surface: rgba(20, 25, 34, 0.94);
-      --border: rgba(255, 255, 255, 0.09);
+      --surface: #131822;
+      --surface-2: #1a2130;
+      --border: rgba(255, 255, 255, 0.08);
       --text: #eef2f7;
       --muted: #8b95a5;
       --blue: #3b82f6;
@@ -26,40 +27,66 @@
       color: var(--text);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
       overflow: hidden;
-      user-select: none;
       -webkit-tap-highlight-color: transparent;
     }
-    .shell {
+    .app {
       display: flex;
       flex-direction: column;
       height: 100%;
-      padding: 10px 12px;
-      gap: 8px;
-      background: radial-gradient(circle at 12% 18%, rgba(59, 130, 246, 0.14), transparent 55%), var(--bg);
+      background: radial-gradient(circle at 50% 0%, rgba(59, 130, 246, 0.14), transparent 48%), var(--bg);
     }
-    .capsule {
+    .header {
       display: flex;
       align-items: center;
-      gap: 12px;
+      justify-content: space-between;
+      gap: 8px;
       padding: 10px 14px;
-      border-radius: 16px;
-      background: var(--surface);
-      border: 1px solid var(--border);
-      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
-      min-height: 74px;
+      border-bottom: 1px solid var(--border);
+      background: rgba(19, 24, 34, 0.85);
+      backdrop-filter: blur(8px);
+      flex-shrink: 0;
+    }
+    .brand { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .brand-title { font-size: 13px; font-weight: 700; letter-spacing: 0.01em; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.08);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+    .pill.aec { color: #6ee7b7; border-color: rgba(16,185,129,0.28); background: rgba(16,185,129,0.1); }
+    .pill.rtc { color: #93c5fd; border-color: rgba(59,130,246,0.32); background: rgba(59,130,246,0.12); }
+    .pill.tool { color: #fcd34d; border-color: rgba(245,158,11,0.35); background: rgba(245,158,11,0.12); }
+    .meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+    .stage {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 18px 16px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
     }
     .orb-wrap {
       position: relative;
-      width: 44px;
-      height: 44px;
-      flex-shrink: 0;
+      width: 76px;
+      height: 76px;
       display: grid;
       place-items: center;
       cursor: pointer;
     }
     .orb-ring {
       position: absolute;
-      inset: -4px;
+      inset: -7px;
       border-radius: 50%;
       border: 1.5px solid var(--orb-color, var(--blue));
       opacity: 0.35;
@@ -67,145 +94,219 @@
       transition: transform 80ms linear, border-color 180ms ease;
     }
     .orb {
-      width: 38px;
-      height: 38px;
+      width: 64px;
+      height: 64px;
       border-radius: 50%;
-      background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.42), var(--orb-color, var(--blue)) 62%, rgba(0,0,0,0.45));
-      box-shadow: 0 0 18px var(--orb-glow, rgba(59,130,246,0.45));
+      background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.45), var(--orb-color, var(--blue)) 62%, rgba(0,0,0,0.45));
+      box-shadow: 0 0 26px var(--orb-glow, rgba(59,130,246,0.45));
       transform: scale(calc(0.92 + var(--orb-energy, 0) * 0.28));
       transition: transform 65ms linear, background 200ms ease, box-shadow 200ms ease;
     }
-    .info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-    .top-row { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); flex-wrap: nowrap; overflow: hidden; }
-    .pill {
-      display: inline-flex;
+    .status-line {
+      display: flex;
       align-items: center;
-      gap: 4px;
-      padding: 1px 7px;
-      border-radius: 999px;
-      background: rgba(255,255,255,0.06);
-      border: 1px solid rgba(255,255,255,0.07);
-      font-size: 10.5px;
-      font-weight: 600;
-      letter-spacing: 0.02em;
-      color: var(--text);
-      flex-shrink: 0;
+      gap: 6px;
+      flex-wrap: wrap;
+      justify-content: center;
     }
-    .pill.tool { color: #fcd34d; border-color: rgba(245, 158, 11, 0.35); background: rgba(245, 158, 11, 0.12); }
-    .pill.aec { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.25); background: rgba(16, 185, 129, 0.08); }
-    .pill.rtc { color: #93c5fd; border-color: rgba(59, 130, 246, 0.3); background: rgba(59, 130, 246, 0.12); }
-    .caption { font-size: 13px; line-height: 1.35; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .subcaption { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
-    button.icon {
+    .subcaption {
+      font-size: 11.5px;
+      color: var(--muted);
+      text-align: center;
+      line-height: 1.4;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    button.btn {
       height: 30px;
-      padding: 0 9px;
+      padding: 0 11px;
       border-radius: 10px;
       border: 1px solid var(--border);
       background: rgba(255,255,255,0.05);
       color: var(--text);
-      font-size: 11.5px;
+      font-size: 12px;
       font-weight: 600;
       cursor: pointer;
       transition: background 120ms ease, border-color 120ms ease, transform 80ms ease;
     }
-    button.icon:hover { background: rgba(255,255,255,0.11); }
-    button.icon:active { transform: scale(0.96); }
-    button.icon.active { background: rgba(59,130,246,0.22); border-color: rgba(59,130,246,0.55); color: #93c5fd; }
-    button.icon.danger { background: rgba(244,63,94,0.16); border-color: rgba(244,63,94,0.45); color: #fda4af; }
+    button.btn:hover { background: rgba(255,255,255,0.11); }
+    button.btn:active { transform: scale(0.96); }
+    button.btn.active { background: rgba(59,130,246,0.22); border-color: rgba(59,130,246,0.55); color: #93c5fd; }
+    button.btn.danger { background: rgba(244,63,94,0.16); border-color: rgba(244,63,94,0.45); color: #fda4af; }
+
     .banner {
       display: none;
-      align-items: center;
-      justify-content: space-between;
+      flex-direction: column;
       gap: 8px;
-      padding: 8px 12px;
+      margin: 10px 12px 0;
+      padding: 10px 12px;
       border-radius: 12px;
       background: rgba(245, 158, 11, 0.12);
-      border: 1px solid rgba(245, 158, 11, 0.38);
+      border: 1px solid rgba(245, 158, 11, 0.4);
       font-size: 12px;
+      flex-shrink: 0;
     }
     .banner.show { display: flex; }
-    .banner-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fde68a; }
-    .banner-actions { display: flex; gap: 6px; flex-shrink: 0; }
-    .mobile-ptt {
+    .banner-text { color: #fde68a; line-height: 1.4; word-break: break-word; }
+    .banner-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+
+    .feed {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      user-select: text;
+    }
+    .empty-feed {
+      margin: auto;
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      line-height: 1.6;
+      max-width: 260px;
+    }
+    .bubble {
+      max-width: 92%;
+      padding: 8px 11px;
+      border-radius: 12px;
+      font-size: 12.5px;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+    .bubble.user {
+      align-self: flex-end;
+      background: rgba(59, 130, 246, 0.18);
+      border: 1px solid rgba(59, 130, 246, 0.35);
+      color: #dbeafe;
+    }
+    .bubble.assistant {
+      align-self: flex-start;
+      background: var(--surface-2);
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .bubble.system {
+      align-self: center;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 11.5px;
+    }
+
+    .footer {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      background: rgba(19, 24, 34, 0.9);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .ptt-bar {
       display: none;
-      margin-top: auto;
-      padding: 16px;
-      border-radius: 16px;
+      padding: 11px;
+      border-radius: 12px;
       border: 1px solid rgba(59,130,246,0.45);
       background: rgba(59,130,246,0.16);
       color: #dbeafe;
-      font-size: 15px;
+      font-size: 13px;
       font-weight: 600;
       text-align: center;
+      cursor: pointer;
       touch-action: none;
+      user-select: none;
     }
-    .mobile-ptt.pressed { background: rgba(244,63,94,0.28); border-color: rgba(244,63,94,0.65); color: #ffe4e6; }
-    @media (min-height: 360px) {
-      .shell { padding: 18px 16px; gap: 14px; }
-      .capsule { flex-direction: column; text-align: center; padding: 24px 16px; gap: 14px; }
-      .orb-wrap { width: 84px; height: 84px; }
-      .orb { width: 72px; height: 72px; }
-      .top-row { justify-content: center; flex-wrap: wrap; }
-      .caption { white-space: normal; font-size: 15px; max-height: 4.2em; }
-      .subcaption { white-space: normal; }
-      .mobile-ptt.show { display: block; }
+    .ptt-bar.show { display: block; }
+    .ptt-bar.pressed { background: rgba(244,63,94,0.28); border-color: rgba(244,63,94,0.65); color: #ffe4e6; }
+    .text-row { display: flex; gap: 6px; }
+    .text-input {
+      flex: 1;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: #0b0e13;
+      color: var(--text);
+      font-size: 12px;
+      outline: none;
     }
+    .text-input:focus { border-color: rgba(59,130,246,0.55); }
+
+    /* Compact fallback if popped out into a tiny horizontal strip */
+    @media (max-height: 220px) {
+      .header, .feed, .footer { display: none; }
+      .stage { flex-direction: row; padding: 10px 14px; border-bottom: 0; height: 100%; justify-content: space-between; }
+      .orb-wrap { width: 44px; height: 44px; }
+      .orb { width: 38px; height: 38px; }
+    }
+
     .start-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(12, 15, 20, 0.92);
+      background: rgba(12, 15, 20, 0.94);
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      gap: 10px;
+      gap: 12px;
       z-index: 20;
-      padding: 12px;
+      padding: 20px;
       text-align: center;
     }
     .start-overlay.hidden { display: none; }
     .start-btn {
-      padding: 10px 20px;
+      padding: 11px 22px;
       border-radius: 999px;
       border: 1px solid rgba(59,130,246,0.55);
       background: linear-gradient(135deg, #2563eb, #0ea5e9);
       color: #fff;
-      font-size: 13px;
+      font-size: 13.5px;
       font-weight: 600;
       cursor: pointer;
-      box-shadow: 0 6px 20px rgba(37,99,235,0.4);
+      box-shadow: 0 6px 22px rgba(37,99,235,0.42);
     }
-    .hint { font-size: 11px; color: var(--muted); }
+    .hint { font-size: 11.5px; color: var(--muted); max-width: 280px; line-height: 1.5; }
   </style>
 </head>
 <body>
   <div id="startOverlay" class="start-overlay">
-    <button id="startBtn" class="start-btn">🎙 开启 StepVoice 实时语音（Chromium AEC）</button>
-    <div class="hint">按浏览器安全策略需点击一次授权麦克风 · 支持外放随时打断 · 空格键 PTT</div>
+    <button id="startBtn" class="start-btn">🎙 开启 StepVoice 实时语音</button>
+    <div class="hint">内嵌于 Step Code 右侧浏览器面板（Ctrl+T）· 启用 Chromium 硬件回声消除（AEC），外放也能随时插话打断</div>
   </div>
 
-  <div class="shell">
-    <div class="capsule">
-      <div id="orbWrap" class="orb-wrap" title="点击唤醒 / 打断">
+  <div class="app">
+    <div class="header">
+      <div class="brand">
+        <span class="brand-title">StepVoice</span>
+        <span class="pill aec">AEC</span>
+        <span id="transportPill" class="pill rtc" style="display:none">WebRTC</span>
+      </div>
+      <span id="metaText" class="meta">stepaudio-3-realtime</span>
+    </div>
+
+    <div class="stage">
+      <div id="orbWrap" class="orb-wrap" title="点击唤醒或立即打断播报">
         <div class="orb-ring"></div>
         <div class="orb"></div>
       </div>
-      <div class="info">
-        <div class="top-row">
-          <span id="statePill" class="pill">OFF</span>
-          <span class="pill aec">AEC</span>
-          <span id="transportPill" class="pill rtc" style="display:none">WebRTC</span>
-          <span id="toolPill" class="pill tool" style="display:none"></span>
-          <span id="metaText">stepaudio-3-realtime</span>
-        </div>
-        <div id="caption" class="caption">等待连接 StepVoice 网关…</div>
-        <div id="subcaption" class="subcaption">按住 Space 说话（PTT）或切换到 VAD 免提全双工</div>
+      <div class="status-line">
+        <span id="statePill" class="pill">CONNECTING</span>
+        <span id="toolPill" class="pill tool" style="display:none"></span>
       </div>
+      <div id="subcaption" class="subcaption">直接开口说话，或切换到 PTT 按住空格说话</div>
       <div class="controls">
-        <button id="muteBtn" class="icon" title="静音/取消静音">麦克风</button>
-        <button id="modeBtn" class="icon active" title="切换 VAD / PTT / 静默">VAD</button>
-        <button id="offBtn" class="icon danger" title="断开语音会话">关闭</button>
+        <button id="muteBtn" class="btn">麦克风</button>
+        <button id="modeBtn" class="btn active">VAD</button>
+        <button id="standbyBtn" class="btn">待机</button>
+        <button id="offBtn" class="btn danger">断开</button>
       </div>
     </div>
 
@@ -214,7 +315,19 @@
       <div id="approvalActions" class="banner-actions"></div>
     </div>
 
-    <div id="mobilePtt" class="mobile-ptt">按住说话（松开发送给 Step Code）</div>
+    <div id="feed" class="feed">
+      <div id="emptyFeed" class="empty-feed">
+        已就绪。直接对着麦克风下达编码任务，实时语音字幕与 Step Code 进度将显示在这里。
+      </div>
+    </div>
+
+    <div class="footer">
+      <div id="mobilePtt" class="ptt-bar">按住说话（或长按 Space，松开发送）</div>
+      <form id="textForm" class="text-row">
+        <input id="textInput" class="text-input" placeholder="也可以直接输入一句话发给实时语音助手…" autocomplete="off" />
+        <button type="submit" class="btn active">发送</button>
+      </form>
+    </div>
   </div>
 
   <script>
@@ -234,15 +347,19 @@
       transportPill: document.getElementById("transportPill"),
       toolPill: document.getElementById("toolPill"),
       metaText: document.getElementById("metaText"),
-      caption: document.getElementById("caption"),
       subcaption: document.getElementById("subcaption"),
       muteBtn: document.getElementById("muteBtn"),
       modeBtn: document.getElementById("modeBtn"),
+      standbyBtn: document.getElementById("standbyBtn"),
       offBtn: document.getElementById("offBtn"),
       approvalBanner: document.getElementById("approvalBanner"),
       approvalText: document.getElementById("approvalText"),
       approvalActions: document.getElementById("approvalActions"),
+      feed: document.getElementById("feed"),
+      emptyFeed: document.getElementById("emptyFeed"),
       mobilePtt: document.getElementById("mobilePtt"),
+      textForm: document.getElementById("textForm"),
+      textInput: document.getElementById("textInput"),
     };
 
     const STATE_THEME = {
@@ -273,11 +390,38 @@
     let lastPlayedMs = 0;
     let lastActiveItemId = "";
     let audioReady = false;
+    let activeAssistantBubble = null;
 
     function send(msg) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify(msg));
       }
+    }
+
+    function appendBubble(role, text, live = false) {
+      if (!text) return;
+      if (els.emptyFeed) els.emptyFeed.style.display = "none";
+      if (role === "assistant" && activeAssistantBubble) {
+        activeAssistantBubble.textContent = text;
+        if (!live) activeAssistantBubble = null;
+        els.feed.scrollTop = els.feed.scrollHeight;
+        return;
+      }
+      const div = document.createElement("div");
+      div.className = `bubble ${role}`;
+      div.textContent = text;
+      els.feed.appendChild(div);
+      if (role === "assistant" && live) {
+        activeAssistantBubble = div;
+      } else {
+        activeAssistantBubble = null;
+      }
+      while (els.feed.children.length > 42) {
+        const first = els.feed.firstElementChild;
+        if (first && first !== els.emptyFeed) first.remove();
+        else break;
+      }
+      els.feed.scrollTop = els.feed.scrollHeight;
     }
 
     function arrayBufferToBase64(buf) {
@@ -334,29 +478,21 @@
       }
 
       if (s.lastError) {
-        els.caption.textContent = `⚠ ${s.lastError}`;
-      } else if (s.assistantTranscript) {
-        els.caption.textContent = s.assistantTranscript;
-      } else if (s.userTranscript) {
-        els.caption.textContent = `你: ${s.userTranscript}`;
+        els.subcaption.textContent = `⚠ ${s.lastError}`;
       } else if (s.state === "STANDBY") {
-        els.caption.textContent = "待机省流中 · 直接开口或点击语音球唤醒";
-      } else if (s.state === "LISTENING") {
-        els.caption.textContent = "正在聆听 · 直接向 Step Code 下达任务";
-      } else if (s.state === "DELEGATING") {
-        els.caption.textContent = "Step Code 后台执行中 · 随时可插话纠偏";
+        els.subcaption.textContent = "待机省流中 · 开口说话或点击语音球唤醒";
+      } else if (s.activationMode === "ptt") {
+        els.subcaption.textContent = pttActive ? "🔴 录音中，松开 Space / 按钮发送" : "PTT 模式 · 长按 Space 或下方按钮说话";
+      } else {
+        els.subcaption.textContent = `全双工 ${s.vadPreset === "coding" ? "编程VAD" : "聊天VAD"} · ${s.outputMode === "tool-only" ? "静默模式" : s.outputMode === "brief" ? "精简播报" : "完整语音"}`;
       }
-
-      els.subcaption.textContent =
-        s.activationMode === "ptt"
-          ? (pttActive ? "🔴 松开结束说话" : "按住 Space / 下方按钮说话 (PTT) · 静音不停止计费")
-          : `全双工 ${s.vadPreset === "coding" ? "编程VAD" : "聊天VAD"} · ${s.outputMode === "tool-only" ? "静默模式" : s.outputMode === "brief" ? "精简播报" : "完整语音"}`;
 
       localMuted = Boolean(s.muted);
       els.muteBtn.textContent = localMuted ? "已静音" : "麦克风";
       els.muteBtn.classList.toggle("danger", localMuted);
       els.modeBtn.textContent =
         s.outputMode === "tool-only" ? "静默" : s.activationMode === "ptt" ? "PTT" : "VAD";
+      els.standbyBtn.textContent = s.state === "STANDBY" ? "唤醒" : "待机";
       els.mobilePtt.classList.toggle("show", s.activationMode === "ptt");
       syncMicGate();
       renderApproval(s.pendingApproval);
@@ -369,11 +505,11 @@
         return;
       }
       els.approvalBanner.classList.add("show");
-      els.approvalText.textContent = `审批: ${approval.title}${approval.message ? " — " + approval.message : ""}`;
+      els.approvalText.textContent = `审批确认：${approval.title}${approval.message ? " — " + approval.message : ""}`;
       els.approvalActions.innerHTML = "";
       approval.options.slice(0, 4).forEach((opt, idx) => {
         const btn = document.createElement("button");
-        btn.className = idx === 0 ? "icon active" : "icon";
+        btn.className = idx === 0 ? "btn active" : "btn";
         btn.textContent = opt;
         btn.onclick = () => send({ type: "approval.choose", token: approval.token, choiceIndex: idx });
         els.approvalActions.appendChild(btn);
@@ -388,15 +524,12 @@
 
       const pc = new RTCPeerConnection();
       rtcPeer = pc;
-
       mediaStream.getAudioTracks().forEach((track) => pc.addTrack(track, mediaStream));
 
       rtcAudioEl = document.createElement("audio");
       rtcAudioEl.autoplay = true;
       pc.ontrack = (ev) => {
-        if (rtcAudioEl && ev.streams[0]) {
-          rtcAudioEl.srcObject = ev.streams[0];
-        }
+        if (rtcAudioEl && ev.streams[0]) rtcAudioEl.srcObject = ev.streams[0];
       };
 
       const dc = pc.createDataChannel("oai-events");
@@ -404,10 +537,7 @@
       dc.onopen = () => send({ type: "webrtc.connected" });
       dc.onclose = () => send({ type: "webrtc.disconnected", reason: "dc_closed" });
       dc.onmessage = (ev) => {
-        try {
-          const parsed = JSON.parse(ev.data);
-          send({ type: "webrtc.dc_event", event: parsed });
-        } catch {}
+        try { send({ type: "webrtc.dc_event", event: JSON.parse(ev.data) }); } catch {}
       };
 
       const offer = await pc.createOffer();
@@ -420,12 +550,11 @@
       });
       if (!resp.ok) {
         const errText = await resp.text().catch(() => "SDP handshake failed");
-        els.caption.textContent = `⚠ WebRTC 握手失败: ${errText}`;
+        appendBubble("system", `WebRTC 握手失败：${errText}`);
         stopWebRTC();
         return;
       }
-      const answerSdp = await resp.text();
-      await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
+      await pc.setRemoteDescription({ type: "answer", sdp: await resp.text() });
     }
 
     function stopWebRTC() {
@@ -510,9 +639,7 @@
 
     function connectGateway() {
       ws = new WebSocket(wsUrl);
-      ws.onopen = () => {
-        els.caption.textContent = "已连接 StepVoice 网关";
-      };
+      ws.onopen = () => appendBubble("system", "已连接 StepVoice 实时语音网关");
       ws.onmessage = (ev) => {
         let msg;
         try { msg = JSON.parse(ev.data); } catch { return; }
@@ -527,9 +654,8 @@
             }
             break;
           case "audio.clear":
-            if (playoutNode && !usingWebRTC) {
-              playoutNode.port.postMessage({ type: "flush" });
-            }
+            if (playoutNode && !usingWebRTC) playoutNode.port.postMessage({ type: "flush" });
+            activeAssistantBubble = null;
             break;
           case "webrtc.start":
             void startWebRTC(msg.sdpEndpoint || "/webrtc/sdp");
@@ -543,10 +669,10 @@
             stopWebRTC();
             break;
           case "transcript.user":
-            els.caption.textContent = `你: ${msg.text}`;
+            appendBubble("user", msg.text, false);
             break;
           case "transcript.assistant":
-            els.caption.textContent = msg.text;
+            appendBubble("assistant", msg.text, !msg.final);
             break;
           case "approval.show":
             renderApproval(msg.approval);
@@ -555,14 +681,14 @@
             renderApproval(null);
             break;
           case "error":
-            els.caption.textContent = `⚠ ${msg.message}`;
+            appendBubble("system", `⚠ ${msg.message}`);
             break;
         }
       };
       ws.onclose = () => {
         stopWebRTC();
         els.statePill.textContent = "OFF";
-        els.caption.textContent = "会话已断开（可关闭此窗口）";
+        appendBubble("system", "语音会话已断开");
       };
     }
 
@@ -589,7 +715,7 @@
         await initAudio();
         connectGateway();
       } catch (err) {
-        els.caption.textContent = `麦克风授权失败: ${err && err.message ? err.message : String(err)}`;
+        els.subcaption.textContent = `麦克风授权失败: ${err && err.message ? err.message : String(err)}`;
       }
     };
 
@@ -616,12 +742,25 @@
       }
     };
 
+    els.standbyBtn.onclick = () => {
+      if (!snapshot) return;
+      send({ type: snapshot.state === "STANDBY" ? "control.wake" : "control.standby" });
+    };
+
     els.offBtn.onclick = () => {
       send({ type: "control.disconnect" });
       stopWebRTC();
       try { mediaStream?.getTracks().forEach((t) => t.stop()); } catch {}
       try { ws?.close(); } catch {}
-      window.close();
+    };
+
+    els.textForm.onsubmit = (e) => {
+      e.preventDefault();
+      const val = els.textInput.value.trim();
+      if (!val) return;
+      els.textInput.value = "";
+      appendBubble("user", val, false);
+      send({ type: "text.send", text: val });
     };
 
     els.mobilePtt.addEventListener("pointerdown", (e) => { e.preventDefault(); beginPtt(); });
@@ -629,11 +768,10 @@
     els.mobilePtt.addEventListener("pointercancel", () => endPtt());
 
     window.addEventListener("keydown", (e) => {
-      if (e.code === "Space" && !e.repeat) {
-        if (snapshot && snapshot.activationMode === "ptt") {
-          e.preventDefault();
-          beginPtt();
-        }
+      if (document.activeElement === els.textInput) return;
+      if (e.code === "Space" && !e.repeat && snapshot && snapshot.activationMode === "ptt") {
+        e.preventDefault();
+        beginPtt();
       }
     });
     window.addEventListener("keyup", (e) => {
