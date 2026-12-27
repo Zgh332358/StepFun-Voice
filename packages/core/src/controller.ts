@@ -16,6 +16,7 @@ import {
   type GetWorkspaceStatusArgs,
   type HostDecisionRequest,
   type InterruptAgentArgs,
+  type MicSourceKind,
   type OutputMode,
   type PendingApprovalSummary,
   type ProviderKind,
@@ -36,6 +37,7 @@ import { CompatRealtimeDriver } from "./drivers/compat.js";
 import { OpenAIWebRTCDriver, type SdpExchangeResult } from "./drivers/openai-webrtc.js";
 import { StepFunRealtimeDriver } from "./drivers/stepfun.js";
 import { MockRealtimeDriver, type RealtimeDriver } from "./drivers/types.js";
+import { NativeMicCapture } from "./native-mic.js";
 import { HeadlessSidecarBridge } from "./sidecar.js";
 
 export interface VoiceControllerOptions {
@@ -49,6 +51,7 @@ export interface VoiceControllerOptions {
     extraHeaders?: Record<string, string>;
   }) => RealtimeDriver;
   sidecarFactory?: () => HeadlessSidecarBridge;
+  nativeMicFactory?: () => NativeMicCapture;
   apiKeyOverride?: string;
 }
 
@@ -84,10 +87,17 @@ export class VoiceSessionController {
   private config: VoiceConfig;
   private driver: RealtimeDriver | null = null;
   private sidecar: HeadlessSidecarBridge | null = null;
+  private nativeMic: NativeMicCapture | null = null;
   private unsubHost: (() => void) | null = null;
 
   private state: VoiceSessionState = "OFF";
   private muted = false;
+  private micSource: MicSourceKind = "none";
+  private headphoneMode = false;
+  private pttHeld = false;
+  private nativeDuckUntil = 0;
+  private lastMicLevelEmit = 0;
+  private reconnecting = false;
   private connected = false;
   private companionConnected = false;
   private userTranscript = "";
@@ -148,6 +158,8 @@ export class VoiceSessionController {
       outputMode: this.config.outputMode,
       vadPreset: this.config.vadPreset,
       muted: this.muted,
+      micSource: this.micSource,
+      headphoneMode: this.headphoneMode,
       connected: this.connected,
       companionConnected: this.companionConnected,
       userTranscript: this.userTranscript,
@@ -285,6 +297,9 @@ export class VoiceSessionController {
           void this.handleFunctionCall(call);
         },
         onResponseDone: () => {
+          if (this.micSource === "native" && !this.headphoneMode && this.state === "SPEAKING") {
+            this.nativeDuckUntil = Date.now() + 400;
+          }
           if (this.state === "SPEAKING" || this.state === "THINKING" || this.state === "INTERRUPTED") {
             this.transition(this.host.getStatus().isBusy ? "DELEGATING" : "LISTENING");
           }
@@ -298,11 +313,17 @@ export class VoiceSessionController {
         onDisconnected: (reason) => {
           if (this.state !== "OFF") {
             this.connected = false;
-            if (reason !== "closed_by_client") {
-              this.lastError = `语音连接断开: ${reason}`;
-              this.transition("ERROR");
-              this.host.notify(`StepVoice 已断开 (${reason})，已自动回退文字模式。`, "warning");
+            this.driver = null;
+            if (reason === "closed_by_client") return;
+            // StepFun closes idle WS normally with code_1000 (~3 min) -> enter STANDBY for seamless auto-reconnect
+            if (reason === "code_1000") {
+              this.lastError = null;
+              this.transition("STANDBY");
+              return;
             }
+            this.lastError = `语音连接断开: ${reason}`;
+            this.transition("ERROR");
+            this.host.notify(`StepVoice 已断开 (${reason})，可点击重连。`, "warning");
           }
         },
       });
@@ -337,6 +358,14 @@ export class VoiceSessionController {
     this.emitOutbound({ type: "audio.clear", reason: "shutdown" });
     if (this.driver instanceof OpenAIWebRTCDriver) {
       this.emitOutbound({ type: "webrtc.stop" });
+    }
+
+    const nativeMic = this.nativeMic;
+    this.nativeMic = null;
+    this.micSource = "none";
+    this.pttHeld = false;
+    if (nativeMic) {
+      await nativeMic.stop().catch(() => {});
     }
 
     const sidecar = this.sidecar;
@@ -382,9 +411,89 @@ export class VoiceSessionController {
   setMuted(muted: boolean): void {
     this.muted = muted;
     this.sidecar?.send({ type: "mute", muted });
+    this.nativeMic?.setMuted(muted);
     if (muted) {
       this.driver?.clearInputAudio();
     }
+    this.emitSnapshot();
+  }
+
+  setHeadphoneMode(enabled: boolean): void {
+    this.headphoneMode = enabled;
+    this.emitSnapshot();
+  }
+
+  async reconnectUpstream(): Promise<void> {
+    if (this.reconnecting || this.connected) return;
+    this.reconnecting = true;
+    const prevMicSource = this.micSource;
+    try {
+      this.state = "OFF";
+      await this.start();
+      if (prevMicSource === "native" && !this.nativeMic) {
+        this.startNativeMic();
+      }
+    } catch {
+      // error already surfaced by start()
+    } finally {
+      this.reconnecting = false;
+    }
+  }
+
+  startNativeMic(): void {
+    if (this.nativeMic?.isRunning()) return;
+    const mic = this.options.nativeMicFactory ? this.options.nativeMicFactory() : new NativeMicCapture();
+    this.nativeMic = mic;
+    mic.setMuted(this.muted);
+    mic.start({
+      onReady: () => {
+        this.micSource = "native";
+        this.emitSnapshot();
+      },
+      onPcmFrame: (audioBase64, rms) => {
+        const now = Date.now();
+        if (now - this.lastMicLevelEmit >= 65) {
+          this.lastMicLevelEmit = now;
+          this.emitOutbound({ type: "mic.level", rms });
+        }
+        if (this.muted) return;
+        if (this.config.activationMode === "ptt" && !this.pttHeld) return;
+
+        // Auto-wake / auto-reconnect from STANDBY when user starts speaking
+        if (this.state === "STANDBY" && rms > 0.03) {
+          if (!this.connected) {
+            void this.reconnectUpstream();
+            return;
+          }
+          this.wakeFromStandby();
+        }
+
+        if (!this.connected || !this.driver || this.state === "STANDBY") return;
+
+        // Half-duplex acoustic echo guard for speakerphone when not wearing headphones
+        if (!this.headphoneMode && (this.state === "SPEAKING" || now < this.nativeDuckUntil)) {
+          return;
+        }
+        this.driver.appendAudio(audioBase64);
+      },
+      onError: (msg) => {
+        this.emitOutbound({ type: "error", code: "native_mic_error", message: msg });
+      },
+      onExit: () => {
+        if (this.nativeMic === mic) {
+          this.nativeMic = null;
+          if (this.micSource === "native") this.micSource = "none";
+          this.emitSnapshot();
+        }
+      },
+    });
+  }
+
+  async stopNativeMic(): Promise<void> {
+    const mic = this.nativeMic;
+    this.nativeMic = null;
+    if (this.micSource === "native") this.micSource = "none";
+    if (mic) await mic.stop().catch(() => {});
     this.emitSnapshot();
   }
 
@@ -395,6 +504,10 @@ export class VoiceSessionController {
   }
 
   wakeFromStandby(): void {
+    if (!this.connected && (this.state === "STANDBY" || this.state === "ERROR" || this.state === "OFF")) {
+      void this.reconnectUpstream();
+      return;
+    }
     if (this.state !== "STANDBY") return;
     this.touchActivity();
     this.transition("LISTENING");
@@ -404,9 +517,21 @@ export class VoiceSessionController {
   handleCompanionMessage(msg: CompanionToGatewayMessage): void {
     switch (msg.type) {
       case "audio.append": {
+        if (this.micSource !== "browser") {
+          this.micSource = "browser";
+          if (this.nativeMic) void this.stopNativeMic();
+        }
         if (this.muted || !this.driver || !this.connected) return;
         if (this.state === "STANDBY") return;
         this.driver.appendAudio(msg.audioBase64);
+        break;
+      }
+      case "native_mic.start": {
+        this.startNativeMic();
+        break;
+      }
+      case "native_mic.stop": {
+        void this.stopNativeMic();
         break;
       }
       case "audio.commit": {
@@ -422,12 +547,14 @@ export class VoiceSessionController {
         break;
       }
       case "audio.barge_in": {
+        this.nativeDuckUntil = 0;
         const itemId = msg.itemId || this.activeAssistantItemId;
         const playedMs = Number.isFinite(msg.playedMs) ? msg.playedMs : this.lastPlayedMs;
         this.triggerBargeIn(itemId, playedMs, false);
         break;
       }
       case "webrtc.connected": {
+        this.micSource = "browser";
         if (this.driver instanceof OpenAIWebRTCDriver) {
           this.driver.notifyPeerConnected();
         }
@@ -446,7 +573,13 @@ export class VoiceSessionController {
         break;
       }
       case "ptt.start": {
+        this.pttHeld = true;
+        this.nativeDuckUntil = 0;
         this.touchActivity();
+        if (!this.connected) {
+          void this.reconnectUpstream();
+          return;
+        }
         if (this.state === "STANDBY") this.transition("LISTENING");
         if (this.state === "SPEAKING") {
           this.triggerBargeIn(this.activeAssistantItemId, this.lastPlayedMs, true);
@@ -455,6 +588,7 @@ export class VoiceSessionController {
         break;
       }
       case "ptt.end": {
+        this.pttHeld = false;
         this.touchActivity();
         if (!this.driver || !this.connected) return;
         this.transition("THINKING");
@@ -463,6 +597,10 @@ export class VoiceSessionController {
       }
       case "control.mute": {
         this.setMuted(msg.muted);
+        break;
+      }
+      case "control.headphone": {
+        this.setHeadphoneMode(msg.enabled);
         break;
       }
       case "control.mode": {
@@ -481,6 +619,10 @@ export class VoiceSessionController {
         this.enterStandby();
         break;
       }
+      case "control.reconnect": {
+        void this.reconnectUpstream();
+        break;
+      }
       case "control.disconnect": {
         void this.stop();
         break;
@@ -496,9 +638,18 @@ export class VoiceSessionController {
         break;
       }
       case "text.send": {
-        if (!this.driver || !this.connected || !msg.text.trim()) return;
+        const text = msg.text.trim();
+        if (!text) return;
         this.touchActivity();
-        this.driver.sendUserText(msg.text.trim(), true);
+        if (!this.driver || !this.connected) {
+          void this.reconnectUpstream().then(() => {
+            if (this.driver && this.connected) {
+              this.driver.sendUserText(text, true);
+            }
+          });
+          return;
+        }
+        this.driver.sendUserText(text, true);
         break;
       }
     }

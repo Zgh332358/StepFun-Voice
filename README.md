@@ -119,14 +119,14 @@ npm install
 npm run pack:desktop
 ```
 
-构建完成后会生成并校验 `dist-release/stepvoice-0.1.3.zip`。
+构建完成后会生成并校验 `dist-release/stepvoice-0.1.4.zip`。
 
 2. 在 **Step Code 桌面端** 中导入：
    - 打开 **Plugins → New → Import plugin**；
-   - 选择 `dist-release/stepvoice-0.1.3.zip` 完成导入并确认启用 **StepVoice · 嵌入式实时语音搭档**。
+   - 选择 `dist-release/stepvoice-0.1.4.zip` 完成导入并确认启用 **StepVoice · 嵌入式实时语音搭档**。
 3. 新建对话，选中 `stepvoice` 插件/技能后发送：
    > 先用 stepvoice 帮我做一次语音体检，然后启动 stepaudio-3-realtime 实时语音。
-4. 默认**不弹外部窗口**，按 **`Ctrl+T`** 在 Step Code 右侧浏览器面板直接打开 **`http://127.0.0.1:18795/`**（支持收藏、重启后刷新即用）；如内置侧边浏览器拦截麦克风，点页面顶部一键按钮即可用系统浏览器开启硬件 AEC 音频桥，同时 `Ctrl+T` 侧边栏保持实时字幕与控制同步。
+4. 默认**不弹外部窗口**，按 **`Ctrl+T`** 在 Step Code 右侧浏览器面板直接打开 **`http://127.0.0.1:18795/`**（支持收藏、重启后刷新即用）；即使 Step Code 内置侧边浏览器拦截网页麦克风，插件也会**自动无缝接管本机系统麦克风**（Windows 内置 `winmm.dll` 零依赖，自动防回声、戴耳机一键切全双工），全程留在 `Ctrl+T` 内零跳转！
 
 ### 方式二：Step Code CLI（原生 `pi-package` 一行安装）
 

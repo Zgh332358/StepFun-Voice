@@ -290,7 +290,7 @@
     <div class="header">
       <div class="brand">
         <span class="brand-title">StepVoice</span>
-        <span class="pill aec">AEC</span>
+        <span id="micPill" class="pill aec">AEC</span>
         <span id="transportPill" class="pill rtc" style="display:none">WebRTC</span>
       </div>
       <span id="metaText" class="meta">stepaudio-3-realtime</span>
@@ -309,7 +309,9 @@
       <div class="controls">
         <button id="muteBtn" class="btn">麦克风</button>
         <button id="modeBtn" class="btn active">VAD</button>
+        <button id="headphoneBtn" class="btn" style="display:none" title="戴耳机时可开启全双工语音打断">防回声</button>
         <button id="standbyBtn" class="btn">待机</button>
+        <button id="reconnectBtn" class="btn active" style="display:none">重连</button>
         <button id="offBtn" class="btn danger">断开</button>
       </div>
     </div>
@@ -361,6 +363,7 @@
       startBtn: document.getElementById("startBtn"),
       overlayStatus: document.getElementById("overlayStatus"),
       orbWrap: document.getElementById("orbWrap"),
+      micPill: document.getElementById("micPill"),
       statePill: document.getElementById("statePill"),
       transportPill: document.getElementById("transportPill"),
       toolPill: document.getElementById("toolPill"),
@@ -368,7 +371,9 @@
       subcaption: document.getElementById("subcaption"),
       muteBtn: document.getElementById("muteBtn"),
       modeBtn: document.getElementById("modeBtn"),
+      headphoneBtn: document.getElementById("headphoneBtn"),
       standbyBtn: document.getElementById("standbyBtn"),
+      reconnectBtn: document.getElementById("reconnectBtn"),
       offBtn: document.getElementById("offBtn"),
       micBlockedBanner: document.getElementById("micBlockedBanner"),
       micBlockedText: document.getElementById("micBlockedText"),
@@ -491,6 +496,24 @@
 
       els.statePill.textContent = s.state;
       els.transportPill.style.display = s.transportMedia === "webrtc" ? "inline-flex" : "none";
+      if (s.micSource === "native") {
+        els.micPill.textContent = s.headphoneMode ? "本机麦·耳机" : "本机麦·防回声";
+        els.headphoneBtn.style.display = "inline-flex";
+        els.headphoneBtn.textContent = s.headphoneMode ? "🎧 全双工" : "🔊 防回声";
+        els.headphoneBtn.classList.toggle("active", Boolean(s.headphoneMode));
+        els.micBlockedBanner.classList.remove("show");
+      } else if (s.micSource === "browser") {
+        els.micPill.textContent = "AEC";
+        els.headphoneBtn.style.display = "none";
+        els.micBlockedBanner.classList.remove("show");
+      } else {
+        els.micPill.textContent = "AEC";
+        els.headphoneBtn.style.display = "none";
+      }
+
+      const needsReconnect = !s.connected && (s.state === "ERROR" || s.state === "OFF" || s.state === "STANDBY");
+      els.reconnectBtn.style.display = needsReconnect ? "inline-flex" : "none";
+
       const elapsed = `${String(Math.floor(s.sessionElapsedSec / 60)).padStart(2, "0")}:${String(s.sessionElapsedSec % 60).padStart(2, "0")}`;
       els.metaText.textContent = `${s.model} · ${elapsed}`;
 
@@ -704,6 +727,9 @@
             if (playoutNode && !usingWebRTC) playoutNode.port.postMessage({ type: "flush" });
             activeAssistantBubble = null;
             break;
+          case "mic.level":
+            if (!snapshot || snapshot.state !== "SPEAKING") setOrbEnergy(msg.rms || 0);
+            break;
           case "webrtc.start":
             void startWebRTC(msg.sdpEndpoint || "/webrtc/sdp");
             break;
@@ -764,30 +790,44 @@
       } catch (err) {
         els.overlayStatus.textContent = `音频初始化失败: ${err && err.message ? err.message : String(err)}`;
       }
-      // Always dismiss overlay after unlocking speaker AudioContext so the side panel is immediately usable
       els.startOverlay.classList.add("hidden");
       try {
         await initMic();
-        appendBubble("system", "麦克风（Chromium 硬件 AEC）与扬声器均已就绪，可直接说话！");
+        appendBubble("system", "浏览器麦克风（Chromium 硬件 AEC）与扬声器均已就绪，可直接说话！");
       } catch (err) {
         const msg = err && err.message ? err.message : String(err);
-        els.micBlockedText.textContent =
-          `当前内置侧边浏览器拦截了麦克风权限（${msg}）。扬声器与文字已可用；点下方按钮在系统浏览器打开音频桥即可启用硬件 AEC 麦克风，同时本侧边栏保持实时同步！`;
-        els.micBlockedBanner.classList.add("show");
-        appendBubble("system", `麦克风被内置浏览器拦截（${msg}），可点击上方按钮用系统浏览器接管麦克风，或直接发文字听语音回复。`);
+        // Built-in Step Code Ctrl+T WebView blocks getUserMedia -> automatically enable zero-install OS Native Mic!
+        send({ type: "native_mic.start" });
+        appendBubble(
+          "system",
+          `检测到内置侧边浏览器拦截了网页麦克风（${msg}），已自动接管本机系统麦克风（零弹窗，直接在 Ctrl+T 说话即可；默认播报时自动防回声，戴耳机可点上方「防回声」切全双工）。`,
+        );
       }
     }
 
     els.startBtn.onclick = () => void activateSession();
     els.retryMicBtn.onclick = () => void activateSession();
+    els.headphoneBtn.onclick = () => {
+      if (!snapshot) return;
+      send({ type: "control.headphone", enabled: !snapshot.headphoneMode });
+    };
+    els.reconnectBtn.onclick = () => {
+      send({ type: "control.reconnect" });
+      appendBubble("system", "正在重新连接 stepaudio-3-realtime…");
+    };
     els.openExtBtn.onclick = () => {
+      send({ type: "native_mic.stop" });
       send({ type: "client.role", role: "monitor" });
       send({ type: "control.open_external" });
-      appendBubble("system", "已在系统浏览器打开音频桥，请在浏览器中点击「允许麦克风」，本侧边栏将自动同步字幕与状态。");
+      appendBubble("system", "已在系统浏览器打开硬件 AEC 音频桥，本侧边栏保持实时同步。");
     };
 
     els.orbWrap.onclick = () => {
       if (!snapshot) return;
+      if (!snapshot.connected) {
+        send({ type: "control.reconnect" });
+        return;
+      }
       if (snapshot.state === "SPEAKING") {
         if (usingWebRTC) send({ type: "audio.barge_in", playedMs: 0 });
         else if (playoutNode) playoutNode.port.postMessage({ type: "flush" });

@@ -33,6 +33,8 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
   private sessionUpdatedAcked = false;
   private preReadyAudioQueue: string[] = [];
   private closedManually = false;
+  private appendedAudioBytes = 0;
+  private responseInFlight = false;
   private readonly dispatchedCallIds = new Set<string>();
   private readonly callNamesById = new Map<string, string>();
   private resolveHandshake: (() => void) | null = null;
@@ -69,6 +71,8 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
     this.sessionUpdatedAcked = false;
     this.preReadyAudioQueue = [];
     this.closedManually = false;
+    this.appendedAudioBytes = 0;
+    this.responseInFlight = false;
     this.dispatchedCallIds.clear();
     this.callNamesById.clear();
 
@@ -151,6 +155,7 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
   }
 
   appendAudio(pcm16Base64: string): void {
+    if (!pcm16Base64) return;
     if (!this.sessionUpdatedAcked) {
       if (this.preReadyAudioQueue.length >= MAX_PRE_READY_AUDIO_QUEUE) {
         this.preReadyAudioQueue.shift();
@@ -158,6 +163,7 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
       this.preReadyAudioQueue.push(pcm16Base64);
       return;
     }
+    this.appendedAudioBytes += Math.floor((pcm16Base64.length * 3) / 4);
     this.sendWire({
       type: "input_audio_buffer.append",
       audio: pcm16Base64,
@@ -165,16 +171,21 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
   }
 
   commitAudioAndRespond(): void {
+    // Guard against StepFun `input_audio_buffer.append is not called` error when 0 audio frames were captured
+    if (this.appendedAudioBytes === 0) return;
+    this.appendedAudioBytes = 0;
     this.sendWire({ type: "input_audio_buffer.commit" });
-    this.sendWire({ type: "response.create" });
+    this.requestResponse();
   }
 
   clearInputAudio(): void {
     this.preReadyAudioQueue = [];
+    this.appendedAudioBytes = 0;
     this.sendWire({ type: "input_audio_buffer.clear" });
   }
 
   cancelResponse(): void {
+    this.responseInFlight = false;
     this.sendWire({ type: "response.cancel" });
   }
 
@@ -198,21 +209,24 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
       },
     });
     if (triggerResponse) {
-      this.sendWire({ type: "response.create" });
+      this.requestResponse();
     }
   }
 
   injectSystemNote(text: string, triggerResponse: boolean): void {
+    // StepAudio's vLLM chat template only allows `system` at message index 0;
+    // sending mid-conversation `role: "system"` triggers BadRequestError 400.
+    // Deliver mid-turn context cleanly as a bracketed user note instead.
     this.sendWire({
       type: "conversation.item.create",
       item: {
         type: "message",
-        role: "system",
+        role: "user",
         content: [{ type: "input_text", text }],
       },
     });
     if (triggerResponse) {
-      this.sendWire({ type: "response.create" });
+      this.requestResponse();
     }
   }
 
@@ -226,8 +240,16 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
       },
     });
     if (triggerResponse) {
-      this.sendWire({ type: "response.create" });
+      this.requestResponse();
     }
+  }
+
+  private requestResponse(): void {
+    if (this.responseInFlight) {
+      this.sendWire({ type: "response.cancel" });
+    }
+    this.responseInFlight = true;
+    this.sendWire({ type: "response.create" });
   }
 
   async disconnect(): Promise<void> {
@@ -301,6 +323,7 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
         while (this.preReadyAudioQueue.length > 0) {
           const chunk = this.preReadyAudioQueue.shift();
           if (chunk) {
+            this.appendedAudioBytes += Math.floor((chunk.length * 3) / 4);
             this.sendWire({ type: "input_audio_buffer.append", audio: chunk });
           }
         }
@@ -313,6 +336,7 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
       }
 
       case "input_audio_buffer.speech_stopped": {
+        this.appendedAudioBytes = 0;
         this.events.onSpeechStopped?.();
         break;
       }
@@ -390,12 +414,14 @@ export class StepFunRealtimeDriver implements RealtimeDriver {
       }
 
       case "response.done": {
+        this.responseInFlight = false;
         const resp = event.response as { status?: string } | undefined;
         this.events.onResponseDone?.(resp?.status);
         break;
       }
 
       case "error": {
+        this.responseInFlight = false;
         const err = event.error as { code?: string | number; message?: string } | undefined;
         const code = err?.code !== undefined ? String(err.code) : "realtime_error";
         const message = err?.message || (typeof event.message === "string" ? event.message : "Unknown realtime error");

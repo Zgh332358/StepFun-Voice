@@ -228,6 +228,10 @@ test("StepFunRealtimeDriver sends Authorization header, nested function tools, w
     },
   );
 
+  driver.commitAudioAndRespond(); // No audio appended yet -> must NOT send empty commit!
+  await new Promise((r) => setTimeout(r, 20));
+  assert.ok(!receivedFrames.some((f) => f.type === "input_audio_buffer.commit"));
+
   driver.appendAudio("AQIDBA==");
   await new Promise((r) => setTimeout(r, 40));
 
@@ -239,6 +243,14 @@ test("StepFunRealtimeDriver sends Authorization header, nested function tools, w
   assert.equal(updateFrame?.session?.tools?.[0]?.function?.name, "dispatch_task");
   const types = receivedFrames.map((f) => f.type);
   assert.ok(types.indexOf("input_audio_buffer.append") > types.indexOf("session.update"));
+
+  // Verify injectSystemNote uses role="user" for StepAudio vLLM chat template compatibility
+  driver.injectSystemNote("[系统同步] 测试完成", false);
+  await new Promise((r) => setTimeout(r, 30));
+  const injectedItem = receivedFrames.find((f) => f.type === "conversation.item.create") as {
+    item?: { role?: string };
+  };
+  assert.equal(injectedItem?.item?.role, "user");
 
   await driver.disconnect();
   for (const c of wss.clients) c.terminate();

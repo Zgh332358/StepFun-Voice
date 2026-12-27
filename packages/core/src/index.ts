@@ -8,5 +8,6 @@ export * from "./drivers/compat.js";
 export * from "./controller.js";
 export * from "./gateway.js";
 export * from "./sidecar.js";
+export * from "./native-mic.js";
 export * from "./companion.js";
 export * from "./rpc-bridge.js";

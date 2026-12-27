@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.4 — Zero-Install Built-In Native Mic for `Ctrl+T` + StepFun Idle Auto-Reconnect
+
+- **Automatic Zero-Install Native Microphone Fallback inside `Ctrl+T`**:
+  - Because Step Code's built-in `Ctrl+T` Electron WebView denies `getUserMedia`, StepVoice now automatically takes over the OS default microphone (`winmm.dll` `WAVE_MAPPER` on Windows — 0 dependencies, 0 external browser tabs needed; `ffmpeg`/`arecord` on macOS/Linux) while keeping speaker playback, live Voice Orb RMS animation, and scrolling captions directly inside `Ctrl+T`.
+  - Includes automatic half-duplex acoustic echo ducking while AI speaks (+400ms tail) and a 1-click `🎧 全双工` headphone toggle.
+- **Fixed StepFun `input_audio_buffer.append is not called` error**: `StepFunRealtimeDriver` tracks appended audio bytes and never commits empty PTT buffers.
+- **Fixed StepFun vLLM chat-template `BadRequestError` (`deletes portions of the final message`)**: mid-conversation context updates now use `role: "user"` items and serialize `response.create` cleanly.
+- **Graceful `code_1000` idle timeout handling + Auto-Reconnect**: StepFun's ~3-minute idle server close now transitions cleanly to `STANDBY` instead of red `ERROR`, auto-reconnecting transparently on speech, PTT, text input, or clicking `重连` / the Voice Orb.
+
 ## 0.1.3 — Clean Bookmarkable `http://127.0.0.1:18795/` Loopback URL
 
 - **Fixed `Unauthorized: invalid StepVoice session token` when opening bare `http://127.0.0.1:18795/` in Step Code `Ctrl+T`**:

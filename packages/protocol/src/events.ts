@@ -145,6 +145,8 @@ export interface CompanionPairingSummary {
   pairedClients: number;
 }
 
+export type MicSourceKind = "none" | "browser" | "native";
+
 export interface VoiceSnapshot {
   state: VoiceSessionState;
   provider: ProviderKind;
@@ -156,6 +158,8 @@ export interface VoiceSnapshot {
   outputMode: OutputMode;
   vadPreset: VadPreset;
   muted: boolean;
+  micSource: MicSourceKind;
+  headphoneMode: boolean;
   connected: boolean;
   companionConnected: boolean;
   userTranscript: string;
@@ -173,6 +177,7 @@ export type GatewayToCompanionMessage =
   | { type: "snapshot"; snapshot: VoiceSnapshot }
   | { type: "audio.delta"; itemId: string; deltaBase64: string }
   | { type: "audio.clear"; reason: "barge_in" | "cancel" | "shutdown" }
+  | { type: "mic.level"; rms: number }
   | { type: "transcript.user"; text: string; final: boolean }
   | { type: "transcript.assistant"; text: string; final: boolean }
   | { type: "approval.show"; approval: PendingApprovalSummary }
@@ -189,15 +194,19 @@ export type CompanionToGatewayMessage =
   | { type: "audio.commit" }
   | { type: "audio.barge_in"; itemId?: string; playedMs: number }
   | { type: "audio.played"; itemId: string; playedMs: number }
+  | { type: "native_mic.start" }
+  | { type: "native_mic.stop" }
   | { type: "webrtc.connected" }
   | { type: "webrtc.disconnected"; reason?: string }
   | { type: "webrtc.dc_event"; event: Record<string, unknown> }
   | { type: "ptt.start" }
   | { type: "ptt.end" }
   | { type: "control.mute"; muted: boolean }
+  | { type: "control.headphone"; enabled: boolean }
   | { type: "control.mode"; activationMode?: ActivationMode; outputMode?: OutputMode; vadPreset?: VadPreset }
   | { type: "control.wake" }
   | { type: "control.standby" }
+  | { type: "control.reconnect" }
   | { type: "control.disconnect" }
   | { type: "control.open_external" }
   | { type: "client.role"; role: "full" | "audio" | "monitor" }
